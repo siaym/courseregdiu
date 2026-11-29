@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser, getCurrentProfile } from "@/lib/auth/roles";
-import { sendEmail, generateRegistrationSubmittedEmail } from "@/lib/email/resend";
 import {
   studentRegistrationSubmitSchema,
   type StudentRegistrationSubmitInput,
@@ -556,25 +555,6 @@ export async function submitStudentRegistration(
           success: false,
           error: `Database error: Failed to submit registration (${submitErr.message}).`,
         };
-      }
-
-      // Best-effort confirmation email to student via Resend
-      if (profile.email) {
-        try {
-          const emailContent = generateRegistrationSubmittedEmail({
-            studentName: profile.full_name,
-            studentId: profile.diu_id || "",
-            semesterName: activeSemesterLabel,
-            courseCount: normalizedCourses.length,
-          });
-          await sendEmail({
-            to: profile.email,
-            subject: emailContent.subject,
-            html: emailContent.html,
-          });
-        } catch {
-          // Non-blocking email dispatch
-        }
       }
     }
   } catch (err: unknown) {
