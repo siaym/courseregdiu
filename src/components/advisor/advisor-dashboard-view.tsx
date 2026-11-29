@@ -274,6 +274,7 @@ export function AdvisorDashboardView({
                 <tr>
                   <th className="py-3 px-4">Student</th>
                   <th className="py-3 px-3">Cohort</th>
+                  <th className="py-3 px-3 text-center">Status</th>
                   <th className="py-3 px-3 text-center">Courses / Cr</th>
                   <th className="py-3 px-3 text-center">Payment</th>
                   <th className="py-3 px-3">Submitted</th>
@@ -294,6 +295,19 @@ export function AdvisorDashboardView({
                     <td className="py-3.5 px-3">
                       <span className="font-mono text-slate-300">
                         {app.previousSection} → {app.desiredSection}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-3 text-center">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                          app.status === "rejected"
+                            ? "bg-[#2e1014] border-[#881337] text-[#fb7185]"
+                            : app.isUnderReview
+                            ? "bg-[#0c223d] border-[#0369a1] text-[#38bdf8]"
+                            : "bg-[#2b200b] border-[#78350f] text-[#f59e0b]"
+                        }`}
+                      >
+                        {app.statusLabel}
                       </span>
                     </td>
                     <td className="py-3.5 px-3 text-center font-mono text-slate-200">

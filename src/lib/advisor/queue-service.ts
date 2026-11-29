@@ -14,8 +14,8 @@ export interface PendingQueueItem {
   registrationId: string;
   student: ProfileRow;
   semester: SemesterRow;
-  status: "pending_advisor" | "under_review";
-  statusLabel: "Pending Review" | "Under Review";
+  status: "pending_advisor" | "under_review" | "rejected";
+  statusLabel: "Pending Review" | "Under Review" | "Revisions Requested";
   isUnderReview: boolean;
   submittedAt: string | null;
   formattedDate: string;
@@ -225,7 +225,9 @@ export async function getAdvisorApplicationCenterData({
           };
 
         const regs = registrations || [];
-        const studentWithAppIds = new Set(regs.map((r) => r.student_id));
+        const studentWithAppIds = new Set(
+          regs.filter((r) => r.status !== "draft").map((r) => r.student_id)
+        );
 
         // Group into Three Categories
         const pending: PendingQueueItem[] = [];
@@ -254,21 +256,34 @@ export async function getAdvisorApplicationCenterData({
             ? new Date(r.submitted_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
             : "N/A";
 
-          if (r.status === "pending_advisor" || (r.status as string) === "under_review") {
+          if (
+            r.status === "pending_advisor" ||
+            (r.status as string) === "under_review" ||
+            r.status === "rejected"
+          ) {
             const isUnderReview = (r.status as string) === "under_review";
+            const isRejected = r.status === "rejected";
             pending.push({
               registrationId: r.id,
               student: studentProfile,
               semester: activeSem,
-              status: isUnderReview ? "under_review" : "pending_advisor",
-              statusLabel: isUnderReview ? "Under Review" : "Pending Review",
+              status: isRejected
+                ? "rejected"
+                : isUnderReview
+                ? "under_review"
+                : "pending_advisor",
+              statusLabel: isRejected
+                ? "Revisions Requested"
+                : isUnderReview
+                ? "Under Review"
+                : "Pending Review",
               isUnderReview,
               submittedAt: r.submitted_at,
               formattedDate: subDate,
-              previousSection: r.previous_section || "69_K",
-              desiredSection: r.desired_section || "69_D",
-              totalCourses: items.length || 4,
-              totalCredits: totalCredits || 10.5,
+              previousSection: r.previous_section || "—",
+              desiredSection: r.desired_section || "—",
+              totalCourses: items.length,
+              totalCredits: totalCredits,
               generalCourseCount: generalCount,
               retakeCourseCount: retakeCount,
               paymentCleared: r.payment_cleared,
@@ -285,10 +300,10 @@ export async function getAdvisorApplicationCenterData({
               formattedDate: r.reviewed_at
                 ? new Date(r.reviewed_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
                 : subDate,
-              previousSection: r.previous_section || "69_K",
-              desiredSection: r.desired_section || "69_D",
-              totalCourses: items.length || 4,
-              totalCredits: totalCredits || 10.5,
+              previousSection: r.previous_section || "—",
+              desiredSection: r.desired_section || "—",
+              totalCourses: items.length,
+              totalCredits: totalCredits,
               generalCourseCount: generalCount,
               retakeCourseCount: retakeCount,
               paymentCleared: r.payment_cleared,
