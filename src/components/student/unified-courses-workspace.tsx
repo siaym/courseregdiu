@@ -615,9 +615,8 @@ export function UnifiedCoursesWorkspace({
     return null;
   });
 
-  // Authoritative Accounts payment clearance status
-  const paymentStatus = paymentClearance?.status || "awaiting_verification";
-  const isPaid = paymentStatus === "cleared";
+  // Manual tuition clearance declaration (student must select Paid to proceed)
+  const [isPaid, setIsPaid] = React.useState<boolean>(() => paymentClearance?.status === "cleared");
 
   // Credit calculation (no hard credit cap; multiple retakes permitted)
   const totalCredits = React.useMemo(() => {
@@ -813,6 +812,11 @@ export function UnifiedCoursesWorkspace({
       return;
     }
 
+    if (!isPaid) {
+      setSubmitError("Tuition payment must be marked as Paid before you can submit your registration application.");
+      return;
+    }
+
     setIsSubmitting(true);
     setSubmitError(null);
 
@@ -855,21 +859,13 @@ export function UnifiedCoursesWorkspace({
     }
   };
 
-  // Payment Status Badge Component (Authoritative Accounts Status)
+  // Payment Status Badge Component
   const renderPaymentBadge = () => {
-    if (paymentStatus === "cleared") {
+    if (isPaid) {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/60 border border-emerald-800/80 text-emerald-300 text-xs font-medium">
           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-          <span>Payment: Cleared</span>
-        </span>
-      );
-    }
-    if (paymentStatus === "not_cleared") {
-      return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-950/60 border border-rose-800/80 text-rose-300 text-xs font-medium">
-          <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
-          <span>Payment: Financial Hold</span>
+          <span>Payment: Paid</span>
         </span>
       );
     }
@@ -877,7 +873,7 @@ export function UnifiedCoursesWorkspace({
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-950/60 border border-amber-800/80 text-amber-300 text-xs font-medium">
         <Clock className="h-3.5 w-3.5 text-amber-400" />
-        <span>Payment: Awaiting Verification</span>
+        <span>Payment: Unpaid</span>
       </span>
     );
   };
@@ -2066,27 +2062,43 @@ export function UnifiedCoursesWorkspace({
                 )}
               </div>
 
-              {/* Payment Status Toggle / Indicator */}
-              <div className="p-2.5 rounded-lg bg-[#0b0f19] border border-[#1c263c] flex items-center justify-between text-[11px]">
-                <div className="flex items-center gap-1.5 text-[#8e9db2]">
-                  <CreditCard className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                  <span>Tuition Payment:</span>
+              {/* Payment Status Toggle (Paid / Unpaid) */}
+              <div className="p-2.5 rounded-lg bg-[#0b0f19] border border-[#1c263c] space-y-2 text-[11px]">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-[#8e9db2]">
+                    <CreditCard className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                    <span>Tuition Clearance:</span>
+                  </div>
+                  <div className="inline-flex rounded-lg bg-[#121827] p-0.5 border border-[#1c263c]">
+                    <button
+                      type="button"
+                      onClick={() => setIsPaid(true)}
+                      className={`px-2.5 py-0.5 rounded text-[11px] font-mono font-semibold transition-all cursor-pointer ${
+                        isPaid
+                          ? "bg-emerald-700 text-white shadow-xs"
+                          : "text-[#8e9db2] hover:text-white"
+                      }`}
+                    >
+                      Paid
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsPaid(false)}
+                      className={`px-2.5 py-0.5 rounded text-[11px] font-mono font-semibold transition-all cursor-pointer ${
+                        !isPaid
+                          ? "bg-rose-700 text-white shadow-xs"
+                          : "text-[#8e9db2] hover:text-white"
+                      }`}
+                    >
+                      Unpaid
+                    </button>
+                  </div>
                 </div>
-                <span
-                  className={`font-mono text-xs font-semibold px-2 py-0.5 rounded ${
-                    paymentStatus === "cleared"
-                      ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
-                      : paymentStatus === "not_cleared"
-                      ? "bg-rose-950 text-rose-400 border border-rose-800"
-                      : "bg-amber-950 text-amber-400 border border-amber-800"
-                  }`}
-                >
-                  {paymentStatus === "cleared"
-                    ? "Cleared ✓"
-                    : paymentStatus === "not_cleared"
-                    ? "Financial Hold"
-                    : "Awaiting Verification"}
-                </span>
+                {!isPaid && (
+                  <p className="text-[10px] text-amber-300 leading-snug">
+                    Please complete your tuition payment and select <strong>Paid</strong> to proceed with the application.
+                  </p>
+                )}
               </div>
 
               {/* Classification Breakdown */}
@@ -2098,7 +2110,7 @@ export function UnifiedCoursesWorkspace({
               {/* Navigation Actions */}
               <div className="space-y-2 pt-1 border-t border-[#1c263c]">
                 <Button
-                  disabled={selectedCourses.length === 0}
+                  disabled={selectedCourses.length === 0 || !isPaid}
                   onClick={() => setCurrentStep(3)}
                   className="w-full bg-white hover:bg-slate-100 text-[#0b0f19] text-xs font-semibold h-9 rounded-xl shadow-xs transition-all disabled:opacity-40"
                 >
@@ -2206,24 +2218,41 @@ export function UnifiedCoursesWorkspace({
             <div className="p-4 rounded-xl bg-[#0b0f19] border border-[#1c263c] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  3. Tuition Accounts Clearance
+                  3. Tuition Payment Status
                 </div>
                 <div className="text-xs font-semibold text-white">
-                  {paymentStatus === "cleared"
-                    ? "Verified by DIU Accounts Office"
-                    : paymentStatus === "not_cleared"
-                    ? "Financial Hold Active"
-                    : "Awaiting Accounts Office Verification"}
+                  Have you completed your semester tuition fee payment?
                 </div>
                 <p className="text-[11px] text-[#8e9db2]">
-                  {paymentClearance?.referenceCode
-                    ? `Voucher Ref: ${paymentClearance.referenceCode} • ${selectedSemesterName}`
-                    : `Clearance status is managed by the DIU Accounts Office for ${selectedSemesterName}.`}
+                  Select <strong>Paid</strong> if you have completed your tuition payment for {selectedSemesterName}. If <strong>Unpaid</strong>, you cannot submit the application.
                 </p>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                {renderPaymentBadge()}
+                <button
+                  type="button"
+                  onClick={() => setIsPaid(true)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold font-mono flex items-center gap-1.5 border transition-all cursor-pointer ${
+                    isPaid
+                      ? "bg-emerald-950/90 border-emerald-600 text-emerald-300 shadow-xs"
+                      : "bg-[#121827] border-[#1c263c] text-slate-400 hover:text-white"
+                  }`}
+                >
+                  <CheckCircle2 className={`h-3.5 w-3.5 ${isPaid ? "text-emerald-400" : "text-slate-500"}`} />
+                  <span>Paid</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPaid(false)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold font-mono flex items-center gap-1.5 border transition-all cursor-pointer ${
+                    !isPaid
+                      ? "bg-rose-950/90 border-rose-600 text-rose-300 shadow-xs"
+                      : "bg-[#121827] border-[#1c263c] text-slate-400 hover:text-white"
+                  }`}
+                >
+                  <Clock className={`h-3.5 w-3.5 ${!isPaid ? "text-rose-400" : "text-slate-500"}`} />
+                  <span>Unpaid</span>
+                </button>
               </div>
             </div>
 
@@ -2308,7 +2337,7 @@ export function UnifiedCoursesWorkspace({
               </Button>
 
               <Button
-                disabled={isSubmitting}
+                disabled={isSubmitting || !isPaid}
                 onClick={handleFinalSubmit}
                 className="w-full sm:w-auto bg-white hover:bg-slate-100 text-[#0b0f19] font-semibold text-xs px-6 h-9 rounded-xl shadow-xs transition-all disabled:opacity-40"
               >
