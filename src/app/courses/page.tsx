@@ -20,14 +20,15 @@ export default async function CoursesPage() {
   const { user, profile } = await requireOnboarded("/courses");
 
   let activeSemesterId = "";
-  let activeSemesterName = "Spring 2027";
+  let activeSemesterName = "Active Semester";
+  let registrationWindowLabel = "Open for Registration";
   let semesterOptions: StudentSemesterOption[] = [];
 
   try {
     const supabase = await getSupabaseServerClient();
     const { data: semRows } = await supabase
       .from("semesters")
-      .select("id, name, season, year, is_active, is_archived")
+      .select("id, name, season, year, is_active, is_archived, registration_starts_at, registration_ends_at")
       .eq("is_archived", false)
       .order("year", { ascending: false });
 
@@ -38,6 +39,8 @@ export default async function CoursesPage() {
         season: string;
         year: number;
         is_active: boolean;
+        registration_starts_at?: string | null;
+        registration_ends_at?: string | null;
       }>;
       semesterOptions = list.map((s) => ({
         id: s.id,
@@ -49,6 +52,18 @@ export default async function CoursesPage() {
       activeSemesterName =
         activeSem.name ||
         `${activeSem.season.charAt(0).toUpperCase() + activeSem.season.slice(1)} ${activeSem.year}`;
+      if (activeSem.registration_starts_at && activeSem.registration_ends_at) {
+        const start = new Date(activeSem.registration_starts_at).toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+        });
+        const end = new Date(activeSem.registration_ends_at).toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        });
+        registrationWindowLabel = `${start} – ${end}`;
+      }
     }
   } catch {
     // Graceful degradation
@@ -129,6 +144,7 @@ export default async function CoursesPage() {
         activeSemesterId={activeSemesterId}
         studentBatch={studentBatch}
         activeSemesterName={activeSemesterName}
+        registrationWindowLabel={registrationWindowLabel}
         paymentClearance={paymentClearance}
       />
     </AppShell>

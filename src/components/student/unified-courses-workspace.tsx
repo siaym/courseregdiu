@@ -21,13 +21,9 @@ import {
   Calendar,
 } from "lucide-react";
 import { RoutineGrid } from "@/components/student/routine-grid";
-import {
-  MOCK_SECTIONS,
-  MOCK_STUDENT_PROFILE,
-  ACTIVE_MOCK_SEMESTER_LABEL,
-  ACTIVE_MOCK_REGISTRATION_WINDOW,
-  type ExtendedSection,
-  type ExtendedCourse,
+import type {
+  ExtendedSection,
+  ExtendedCourse,
 } from "@/lib/mock/data";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -79,6 +75,7 @@ interface UnifiedCoursesWorkspaceProps {
   activeSemesterId?: string;
   studentBatch?: string;
   activeSemesterName?: string;
+  registrationWindowLabel?: string;
   paymentClearance?: PaymentClearanceRecord | null;
 }
 
@@ -91,9 +88,11 @@ export function UnifiedCoursesWorkspace({
   semesters = [],
   activeSemesterId = "",
   studentBatch = "72",
-  activeSemesterName = ACTIVE_MOCK_SEMESTER_LABEL,
+  activeSemesterName = "Active Semester",
+  registrationWindowLabel = "Open for Registration",
+  paymentClearance = null,
 }: UnifiedCoursesWorkspaceProps) {
-  const profile = initialProfile || MOCK_STUDENT_PROFILE;
+  const profile = initialProfile;
 
   const [selectedBatch, setSelectedBatch] = React.useState(() => {
     const raw = studentBatch || (profile as { batch?: string })?.batch || "72";
@@ -128,10 +127,10 @@ export function UnifiedCoursesWorkspace({
 
   // Step 1: Section Fields
   const [previousSection, setPreviousSection] = React.useState(
-    initialActiveRegistration?.previous_section || "69_K"
+    initialActiveRegistration?.previous_section || ""
   );
   const [desiredSection, setDesiredSection] = React.useState(
-    initialActiveRegistration?.desired_section || "69_D"
+    initialActiveRegistration?.desired_section || ""
   );
   const [sectionError, setSectionError] = React.useState<string | null>(null);
 
@@ -167,9 +166,8 @@ export function UnifiedCoursesWorkspace({
     const trimmed = desiredSection.trim().toUpperCase();
     if (!trimmed) return null;
 
-    // Find all sections matching this cohort
-    // Matches exact: 69_D, 69_D1, 69_D2, 69_D_L or startsWith 69_D
-    const matchingSections = MOCK_SECTIONS.filter((s) => {
+    // Find all live sections matching this cohort
+    const matchingSections = initialSections.filter((s) => {
       const name = s.section_name.toUpperCase();
       return (
         name === trimmed ||
@@ -221,7 +219,7 @@ export function UnifiedCoursesWorkspace({
             theorySections.reduce((acc, s) => acc + (s.enrolled_count || 0), 0) /
               theorySections.length
           )
-        : 42;
+        : 0;
       const theorySeatsFree = Math.max(0, theoryAvgCap - theoryEnrolled);
       const theoryPercent = Math.min(100, Math.round((theoryEnrolled / theoryAvgCap) * 100));
 
@@ -232,7 +230,7 @@ export function UnifiedCoursesWorkspace({
             lab1Sections.reduce((acc, s) => acc + (s.enrolled_count || 0), 0) /
               lab1Sections.length
           )
-        : 12;
+        : 0;
       const lab1SeatsFree = Math.max(0, lab1AvgCap - lab1Enrolled);
       const lab1Percent = Math.min(100, Math.round((lab1Enrolled / lab1AvgCap) * 100));
 
@@ -243,7 +241,7 @@ export function UnifiedCoursesWorkspace({
             lab2Sections.reduce((acc, s) => acc + (s.enrolled_count || 0), 0) /
               lab2Sections.length
           )
-        : 8;
+        : 0;
       const lab2SeatsFree = Math.max(0, lab2AvgCap - lab2Enrolled);
       const lab2Percent = Math.min(100, Math.round((lab2Enrolled / lab2AvgCap) * 100));
 
@@ -344,8 +342,8 @@ export function UnifiedCoursesWorkspace({
               id: `sec-${entry.code.toLowerCase()}-${trimmed.toLowerCase()}1`,
               name: `${trimmed}1`,
               capacity: 25,
-              enrolled: 12,
-              free: 13,
+              enrolled: 0,
+              free: 25,
             };
           }
           if (!entry.lab2Section) {
@@ -353,8 +351,8 @@ export function UnifiedCoursesWorkspace({
               id: `sec-${entry.code.toLowerCase()}-${trimmed.toLowerCase()}2`,
               name: `${trimmed}2`,
               capacity: 25,
-              enrolled: 8,
-              free: 17,
+              enrolled: 0,
+              free: 25,
             };
           }
         }
@@ -392,86 +390,72 @@ export function UnifiedCoursesWorkspace({
       };
     }
 
-    // Default baseline for newly typed cohort not in pre-seeded mock sections
-    // Still adheres strictly to DIU rules: 50 seats for theory, 25 for lab D1 & D2
+    // When no pre-seeded DB sections exist for this cohort yet, build from batchConfiguredCourses with 0 enrolled
+    const fallbackCourses = batchConfiguredCourses.map((c) => {
+      const isLabCourse =
+        c.title.toLowerCase().includes("lab") || (c.credits ?? 3.0) <= 1.5;
+      return {
+        id: c.id,
+        code: c.code,
+        title: c.title,
+        isLab: isLabCourse,
+        credits: c.credits,
+        ...(isLabCourse
+          ? {
+              lab1Section: {
+                id: `sec-${c.code.toLowerCase()}-${trimmed.toLowerCase()}1`,
+                name: `${trimmed}1`,
+                capacity: 25,
+                enrolled: 0,
+                free: 25,
+              },
+              lab2Section: {
+                id: `sec-${c.code.toLowerCase()}-${trimmed.toLowerCase()}2`,
+                name: `${trimmed}2`,
+                capacity: 25,
+                enrolled: 0,
+                free: 25,
+              },
+            }
+          : {
+              theorySection: {
+                id: `sec-${c.code.toLowerCase()}-${trimmed.toLowerCase()}`,
+                name: trimmed,
+                capacity: 50,
+                enrolled: 0,
+                free: 50,
+              },
+            }),
+      };
+    });
+
     return {
       sectionName: trimmed,
       cohortLetter,
-      matchingCount: 6,
+      matchingCount: fallbackCourses.length,
       theory: {
         capacity: 50,
-        enrolled: 42,
-        free: 8,
-        percent: 84,
+        enrolled: 0,
+        free: 50,
+        percent: 0,
       },
       lab1: {
         capacity: 25,
-        enrolled: 14,
-        free: 11,
-        percent: 56,
+        enrolled: 0,
+        free: 25,
+        percent: 0,
       },
       lab2: {
         capacity: 25,
-        enrolled: 9,
-        free: 16,
-        percent: 36,
+        enrolled: 0,
+        free: 25,
+        percent: 0,
       },
-      totalSeatsFree: 35,
-      overallPercent: 65,
-      courses: [
-        {
-          id: "c-cse110",
-          code: "CSE110",
-          title: "Structured Programming Language",
-          isLab: false,
-          credits: 3.0,
-          theorySection: { id: "s-cse110", name: trimmed, capacity: 50, enrolled: 44, free: 6 },
-        },
-        {
-          id: "c-cse111",
-          code: "CSE111",
-          title: "Structured Programming Language Lab",
-          isLab: true,
-          credits: 1.5,
-          lab1Section: { id: "s-cse111-1", name: `${trimmed}1`, capacity: 25, enrolled: 12, free: 13 },
-          lab2Section: { id: "s-cse111-2", name: `${trimmed}2`, capacity: 25, enrolled: 8, free: 17 },
-        },
-        {
-          id: "c-mat101",
-          code: "MAT101",
-          title: "Differential and Integral Calculus",
-          isLab: false,
-          credits: 3.0,
-          theorySection: { id: "s-mat101", name: trimmed, capacity: 50, enrolled: 42, free: 8 },
-        },
-        {
-          id: "c-eng101",
-          code: "ENG101",
-          title: "Basic English Language Skills",
-          isLab: false,
-          credits: 3.0,
-          theorySection: { id: "s-eng101", name: trimmed, capacity: 50, enrolled: 48, free: 2 },
-        },
-        {
-          id: "c-phy111",
-          code: "PHY111",
-          title: "Physics: Mechanics, Waves and Optics",
-          isLab: false,
-          credits: 3.0,
-          theorySection: { id: "s-phy111", name: trimmed, capacity: 50, enrolled: 39, free: 11 },
-        },
-        {
-          id: "c-cse123",
-          code: "CSE123",
-          title: "Data Structures Lab",
-          isLab: true,
-          credits: 1.5,
-          lab1Section: { id: "s-cse123-1", name: `${trimmed}1`, capacity: 25, enrolled: 11, free: 14 },
-          lab2Section: { id: "s-cse123-2", name: `${trimmed}2`, capacity: 25, enrolled: 9, free: 16 },
-        },
-      ],
+      totalSeatsFree: 100,
+      overallPercent: 0,
+      courses: fallbackCourses,
     };
-  }, [desiredSection, eligibleCourses, cohortLetter]);
+  }, [desiredSection, eligibleCourses, batchConfiguredCourses, initialSections, cohortLetter]);
 
   // Search State: Single prominent search field, debounced
   const [searchInput, setSearchInput] = React.useState("");
@@ -492,9 +476,6 @@ export function UnifiedCoursesWorkspace({
     (courseId: string, courseRef?: ExtendedCourse): ExtendedSection[] => {
       const dbMatches = initialSections.filter((s) => s.course_id === courseId);
       if (dbMatches.length > 0) return dbMatches;
-
-      const mockMatches = MOCK_SECTIONS.filter((s) => s.course_id === courseId);
-      if (mockMatches.length > 0) return mockMatches;
 
       const secBase = desiredSection.trim() || `${selectedBatch}_A`;
       const isLab =
@@ -520,40 +501,45 @@ export function UnifiedCoursesWorkspace({
     [desiredSection, initialSections, preferredLabSubgroup, selectedBatch, selectedSemesterId]
   );
 
-  // Step 2: Selected Courses Cart
+  // Step 2: Selected Courses Cart (loaded from saved DB registration or starts empty)
   const [selectedCourses, setSelectedCourses] = React.useState<SelectedCourseItem[]>(() => {
     if (initialActiveRegistration?.courses && initialActiveRegistration.courses.length > 0) {
-      return initialActiveRegistration.courses.map((c) => {
-        const co = eligibleCourses.find((item) => item.code === c.courseCode) || eligibleCourses[0];
-        const sec = MOCK_SECTIONS.find((item) => item.id === c.sectionId) || MOCK_SECTIONS[0];
-        return {
-          course: co,
-          section: sec,
-          courseType: c.courseType || "general",
-        };
-      });
+      const pool = allCatalogCourses.length > 0 ? allCatalogCourses : eligibleCourses;
+      return initialActiveRegistration.courses
+        .map((c) => {
+          const co =
+            pool.find((item) => item.id === c.courseId || item.code === c.courseCode) || {
+              id: c.courseId,
+              code: c.courseCode,
+              title: c.courseTitle,
+              credits: c.credits,
+              department_code: "CSE",
+              prerequisite_codes: [],
+              syllabus_url: null,
+              created_at: new Date().toISOString(),
+            };
+          const sec = initialSections.find((item) => item.id === c.sectionId) || {
+            id: c.sectionId,
+            course_id: co.id,
+            section_name: c.sectionName,
+            semester_id: activeSemesterId || "active",
+            capacity: c.credits <= 1.5 ? 25 : 50,
+            enrolled_count: 0,
+            credits: c.credits,
+            room: null,
+            schedule: [],
+            instructor_name: null,
+            created_at: new Date().toISOString(),
+          };
+          return {
+            course: co,
+            section: sec,
+            courseType: c.courseType || "general",
+          };
+        });
     }
 
-    // Default initial enrollment selected from eligible batch courses
-    const items: SelectedCourseItem[] = [];
-    const seedEligible = eligibleCourses.slice(0, 3);
-    seedEligible.forEach((co) => {
-      const available = getCourseSections(co.id);
-      const isLab = co.title.toLowerCase().includes("lab") || (co.credits ?? 1.5) <= 1.5;
-      const targetSubgroupName = `69_D1`;
-      const sec =
-        (isLab ? available.find((s) => s.section_name.toUpperCase() === targetSubgroupName) : null) ||
-        available.find((s) => s.section_name.includes("69_D") || s.section_name.includes("60_A")) ||
-        available[0] ||
-        MOCK_SECTIONS[0];
-      items.push({
-        course: co,
-        section: sec,
-        courseType: "general",
-      });
-    });
-
-    return items;
+    return [];
   });
 
   // Select lab subgroup ("1" or "2") and sync existing selected lab courses
@@ -598,8 +584,9 @@ export function UnifiedCoursesWorkspace({
     return null;
   });
 
-  // Manual payment declaration state (manually marked paid by student)
-  const [isPaid, setIsPaid] = React.useState(true);
+  // Authoritative Accounts payment clearance status
+  const paymentStatus = paymentClearance?.status || "awaiting_verification";
+  const isPaid = paymentStatus === "cleared";
 
   // Credit calculation
   const totalCredits = React.useMemo(() => {
@@ -742,7 +729,9 @@ export function UnifiedCoursesWorkspace({
 
   // Switch section for a selected course
   const handleSectionChange = (courseId: string, newSectionId: string) => {
-    const newSection = MOCK_SECTIONS.find((s) => s.id === newSectionId);
+    const newSection =
+      initialSections.find((s) => s.id === newSectionId) ||
+      getCourseSections(courseId).find((s) => s.id === newSectionId);
     if (!newSection) return;
 
     setSelectedCourses((prev) =>
@@ -816,13 +805,21 @@ export function UnifiedCoursesWorkspace({
     }
   };
 
-  // Payment Status Badge Component (Student manual payment status)
+  // Payment Status Badge Component (Authoritative Accounts Status)
   const renderPaymentBadge = () => {
-    if (isPaid) {
+    if (paymentStatus === "cleared") {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/60 border border-emerald-800/80 text-emerald-300 text-xs font-medium">
           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-          <span>Payment: Paid</span>
+          <span>Payment: Cleared</span>
+        </span>
+      );
+    }
+    if (paymentStatus === "not_cleared") {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-950/60 border border-rose-800/80 text-rose-300 text-xs font-medium">
+          <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
+          <span>Payment: Financial Hold</span>
         </span>
       );
     }
@@ -830,7 +827,7 @@ export function UnifiedCoursesWorkspace({
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-950/60 border border-amber-800/80 text-amber-300 text-xs font-medium">
         <Clock className="h-3.5 w-3.5 text-amber-400" />
-        <span>Payment: Unpaid</span>
+        <span>Payment: Awaiting Verification</span>
       </span>
     );
   };
@@ -912,7 +909,7 @@ export function UnifiedCoursesWorkspace({
             </span>
           </div>
           <p className="text-xs text-[#8e9db2]">
-            Daffodil International University • Window: {ACTIVE_MOCK_REGISTRATION_WINDOW}
+            Daffodil International University • Window: {registrationWindowLabel}
           </p>
         </div>
 
@@ -974,13 +971,13 @@ export function UnifiedCoursesWorkspace({
                 <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
                   <span className="text-[#8e9db2]">Student ID:</span>
                   <span className="font-bold text-white bg-[#0b0f19] px-2.5 py-0.5 rounded border border-[#1c263c]">
-                    {profile.diu_id || "211-15-456"}
+                    {profile?.diu_id || "ID Pending"}
                   </span>
                   <span className="text-emerald-400 font-semibold px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-800/80">
                     Batch {detectedBatch}
                   </span>
                   <span className="text-slate-400 font-medium px-2 py-0.5 rounded bg-[#172136] border border-[#25324d]">
-                    {profile.department_code || "CSE"}
+                    {profile?.department_code || "CSE"}
                   </span>
                 </div>
               </div>
@@ -2017,18 +2014,21 @@ export function UnifiedCoursesWorkspace({
                   <CreditCard className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                   <span>Tuition Payment:</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setIsPaid((p) => !p)}
-                  className={`font-mono text-xs font-semibold px-2 py-0.5 rounded transition-colors ${
-                    isPaid
+                <span
+                  className={`font-mono text-xs font-semibold px-2 py-0.5 rounded ${
+                    paymentStatus === "cleared"
                       ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
+                      : paymentStatus === "not_cleared"
+                      ? "bg-rose-950 text-rose-400 border border-rose-800"
                       : "bg-amber-950 text-amber-400 border border-amber-800"
                   }`}
-                  title="Click to toggle payment status"
                 >
-                  {isPaid ? "Paid ✓" : "Unpaid"}
-                </button>
+                  {paymentStatus === "cleared"
+                    ? "Cleared ✓"
+                    : paymentStatus === "not_cleared"
+                    ? "Financial Hold"
+                    : "Awaiting Verification"}
+                </span>
               </div>
 
               {/* Classification Breakdown */}
@@ -2095,11 +2095,11 @@ export function UnifiedCoursesWorkspace({
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
                 <div>
                   <span className="text-[#8e9db2] block text-[11px]">Full Name:</span>
-                  <strong className="text-white">{profile.full_name}</strong>
+                  <strong className="text-white">{profile?.full_name || "Student"}</strong>
                 </div>
                 <div>
                   <span className="text-[#8e9db2] block text-[11px]">Student ID:</span>
-                  <strong className="font-mono text-emerald-400">{profile.diu_id || "221-15-12345"}</strong>
+                  <strong className="font-mono text-emerald-400">{profile?.diu_id || "ID Pending"}</strong>
                 </div>
                 <div>
                   <span className="text-[#8e9db2] block text-[11px]">Academic Batch:</span>
@@ -2107,7 +2107,7 @@ export function UnifiedCoursesWorkspace({
                 </div>
                 <div>
                   <span className="text-[#8e9db2] block text-[11px]">Verified Email:</span>
-                  <span className="font-mono text-slate-300 truncate block">{profile.email}</span>
+                  <span className="font-mono text-slate-300 truncate block">{profile?.email || "—"}</span>
                 </div>
               </div>
             </div>
@@ -2148,42 +2148,24 @@ export function UnifiedCoursesWorkspace({
             <div className="p-4 rounded-xl bg-[#0b0f19] border border-[#1c263c] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  3. Tuition Payment Status
+                  3. Tuition Accounts Clearance
                 </div>
                 <div className="text-xs font-semibold text-white">
-                  Have you completed your semester tuition fee payment?
+                  {paymentStatus === "cleared"
+                    ? "Verified by DIU Accounts Office"
+                    : paymentStatus === "not_cleared"
+                    ? "Financial Hold Active"
+                    : "Awaiting Accounts Office Verification"}
                 </div>
                 <p className="text-[11px] text-[#8e9db2]">
-                  Mark this as paid if you have completed your tuition fee deposit or payment for {activeSemesterName}.
+                  {paymentClearance?.referenceCode
+                    ? `Voucher Ref: ${paymentClearance.referenceCode} • ${selectedSemesterName}`
+                    : `Clearance status is managed by the DIU Accounts Office for ${selectedSemesterName}.`}
                 </p>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsPaid(true)}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold font-mono flex items-center gap-1.5 border transition-all ${
-                    isPaid
-                      ? "bg-emerald-950/90 border-emerald-600 text-emerald-300 shadow-xs"
-                      : "bg-[#121827] border-[#1c263c] text-slate-400 hover:text-white"
-                  }`}
-                >
-                  <CheckCircle2 className={`h-3.5 w-3.5 ${isPaid ? "text-emerald-400" : "text-slate-500"}`} />
-                  <span>Mark as Paid</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsPaid(false)}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold font-mono flex items-center gap-1.5 border transition-all ${
-                    !isPaid
-                      ? "bg-amber-950/90 border-amber-600 text-amber-300 shadow-xs"
-                      : "bg-[#121827] border-[#1c263c] text-slate-400 hover:text-white"
-                  }`}
-                >
-                  <Clock className={`h-3.5 w-3.5 ${!isPaid ? "text-amber-400" : "text-slate-500"}`} />
-                  <span>Unpaid</span>
-                </button>
+                {renderPaymentBadge()}
               </div>
             </div>
 
