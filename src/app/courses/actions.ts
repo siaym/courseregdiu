@@ -405,46 +405,99 @@ export async function submitStudentRegistration(
     // Outside cookie context
   }
 
-  // 8. Attempt Supabase Cloud persistence (with historical snapshots on registration_items)
+  // 8. Attempt Supabase Cloud persistence (RLS-compliant 3-step draft -> items -> pending_advisor)
   try {
     const supabase = await getSupabaseServerClient();
-    const registrationRecord: Database["public"]["Tables"]["registrations"]["Insert"] = {
-      student_id: profile.id,
-      semester_id: activeSemesterId,
-      status: "pending_advisor",
-      submitted_at: submittedAt,
-      advisor_id: assignedAdvisorId,
-      previous_section: previousSection,
-      desired_section: desiredSection,
-      payment_cleared: isPaymentCleared,
-      payment_reference: referenceId,
-      updated_at: submittedAt,
-    };
-    if (registrationId && registrationId.length === 36) {
-      registrationRecord.id = registrationId;
-    }
-    const { data: savedReg, error: upsertError } = await (
-      supabase.from("registrations") as unknown as {
-        upsert: (r: typeof registrationRecord, opts?: { onConflict?: string }) => {
-          select: () => { maybeSingle: () => Promise<{ data: { id: string } | null; error: { message: string } | null }> };
-        };
-      }
-    )
-      .upsert(registrationRecord)
-      .select()
+
+    // Check if a registration already exists for this student + semester
+    const { data: existingReg } = await supabase
+      .from("registrations")
+      .select("id, status")
+      .eq("student_id", profile.id)
+      .eq("semester_id", activeSemesterId)
       .maybeSingle();
 
-    if (upsertError && process.env.NODE_ENV === "production") {
-      return {
-        success: false,
-        error: `Database error: Failed to record course registration (${upsertError.message}).`,
+    const existingRow = existingReg as { id: string; status: string } | null;
+    let savedRegId: string | null = existingRow?.id || null;
+
+    if (existingRow) {
+      if (existingRow.status === "approved") {
+        return {
+          success: false,
+          error: "Your registration for this semester has already been approved.",
+        };
+      }
+      // Update existing draft/rejected/pending row back to draft first so items can be replaced under RLS
+      const { error: prepErr } = await (
+        supabase.from("registrations") as unknown as {
+          update: (r: Record<string, unknown>) => {
+            eq: (c: string, v: string) => Promise<{ error: { message: string } | null }>;
+          };
+        }
+      )
+        .update({
+          status: "draft",
+          advisor_id: assignedAdvisorId,
+          previous_section: previousSection,
+          desired_section: desiredSection,
+          payment_cleared: isPaymentCleared,
+          payment_reference: referenceId,
+          updated_at: submittedAt,
+        })
+        .eq("id", existingRow.id);
+
+      if (prepErr && process.env.NODE_ENV === "production") {
+        return {
+          success: false,
+          error: `Database error: Failed to prepare registration draft (${prepErr.message}).`,
+        };
+      }
+    } else {
+      // Insert new registration strictly in 'draft' status (required by RLS INSERT policy)
+      const draftRecord: Database["public"]["Tables"]["registrations"]["Insert"] = {
+        student_id: profile.id,
+        semester_id: activeSemesterId,
+        status: "draft",
+        advisor_id: assignedAdvisorId,
+        previous_section: previousSection,
+        desired_section: desiredSection,
+        payment_cleared: isPaymentCleared,
+        payment_reference: referenceId,
+        updated_at: submittedAt,
       };
+      if (registrationId && registrationId.length === 36) {
+        draftRecord.id = registrationId;
+      }
+
+      const { data: insertedReg, error: insertError } = await (
+        supabase.from("registrations") as unknown as {
+          insert: (r: typeof draftRecord) => {
+            select: () => {
+              maybeSingle: () => Promise<{ data: { id: string } | null; error: { message: string } | null }>;
+            };
+          };
+        }
+      )
+        .insert(draftRecord)
+        .select()
+        .maybeSingle();
+
+      if (insertError && process.env.NODE_ENV === "production") {
+        return {
+          success: false,
+          error: `Database error: Failed to record course registration (${insertError.message}).`,
+        };
+      }
+
+      if (insertedReg?.id) {
+        savedRegId = insertedReg.id;
+      }
     }
 
-    if (savedReg?.id) {
+    if (savedRegId) {
       const itemSnapshots: Database["public"]["Tables"]["registration_items"]["Insert"][] =
         normalizedCourses.map((c) => ({
-          registration_id: savedReg.id,
+          registration_id: savedRegId,
           section_id: c.sectionId && c.sectionId.length === 36 ? c.sectionId : null,
           course_id: c.courseId && c.courseId.length === 36 ? c.courseId : null,
           course_code_snapshot: c.courseCode,
@@ -456,7 +509,7 @@ export async function submitStudentRegistration(
           status: "enrolled",
         }));
 
-      await supabase.from("registration_items").delete().eq("registration_id", savedReg.id);
+      await supabase.from("registration_items").delete().eq("registration_id", savedRegId);
       const { error: itemsErr } = await (
         supabase.from("registration_items") as unknown as {
           insert: (rows: typeof itemSnapshots) => Promise<{ error: { message: string } | null }>;
@@ -467,6 +520,28 @@ export async function submitStudentRegistration(
         return {
           success: false,
           error: `Database error: Failed to persist registration items (${itemsErr.message}).`,
+        };
+      }
+
+      // Transition registration from 'draft' -> 'pending_advisor' (allowed by UPDATE RLS policy)
+      const { error: submitErr } = await (
+        supabase.from("registrations") as unknown as {
+          update: (r: Record<string, unknown>) => {
+            eq: (c: string, v: string) => Promise<{ error: { message: string } | null }>;
+          };
+        }
+      )
+        .update({
+          status: "pending_advisor",
+          submitted_at: submittedAt,
+          updated_at: submittedAt,
+        })
+        .eq("id", savedRegId);
+
+      if (submitErr && process.env.NODE_ENV === "production") {
+        return {
+          success: false,
+          error: `Database error: Failed to submit registration (${submitErr.message}).`,
         };
       }
     }
