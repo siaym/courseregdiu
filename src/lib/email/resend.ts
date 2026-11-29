@@ -79,3 +79,55 @@ export function generateRegistrationSubmittedEmail(params: {
     `,
   };
 }
+
+export function generateAdvisorDecisionEmail(params: {
+  studentName: string;
+  studentId: string;
+  semesterName: string;
+  advisorName: string;
+  decision: "approved" | "rejected";
+  advisorNotes?: string | null;
+}) {
+  const isApproved = params.decision === "approved";
+  const statusTitle = isApproved
+    ? "Course Registration Approved"
+    : "Revisions Requested on Your Registration";
+  const headerBg = isApproved ? "#006a4e" : "#b91c1c";
+  const accentBorder = isApproved ? "#006a4e" : "#dc2626";
+  const statusSummary = isApproved
+    ? `Your course registration application for <strong>${params.semesterName}</strong> has been officially approved and enrolled by your academic advisor (<strong>${params.advisorName}</strong>).`
+    : `Your academic advisor (<strong>${params.advisorName}</strong>) has reviewed your registration application for <strong>${params.semesterName}</strong> and requested revisions before approval.`;
+
+  return {
+    subject: `[DIU Registration] ${isApproved ? "Approved" : "Revisions Requested"} - ${params.semesterName}`,
+    html: `
+      <div style="font-family: sans-serif; line-height: 1.6; color: #1e293b; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px;">
+        <div style="background-color: ${headerBg}; padding: 16px; border-radius: 6px; text-align: center; color: white; margin-bottom: 20px;">
+          <h2 style="margin: 0; font-size: 20px;">Daffodil International University</h2>
+          <p style="margin: 4px 0 0 0; font-size: 14px; opacity: 0.9;">Course Registration Portal</p>
+        </div>
+        <h3 style="color: #0f172a;">${statusTitle}</h3>
+        <p>Dear <strong>${params.studentName}</strong> (ID: ${params.studentId || "DIU Student"}),</p>
+        <p>${statusSummary}</p>
+        ${
+          params.advisorNotes
+            ? `<div style="background-color: #f8fafc; border-left: 4px solid ${accentBorder}; padding: 12px; margin: 20px 0;">
+                <p style="margin: 0 0 4px 0; font-size: 12px; font-weight: 700; color: #0f172a;">Advisor Remarks:</p>
+                <p style="margin: 0; font-size: 14px; color: #334155;">${params.advisorNotes}</p>
+              </div>`
+            : ""
+        }
+        <p style="font-size: 14px; color: #475569;">
+          ${
+            isApproved
+              ? "You can view your finalized advising slip and enrolled sections in the Student Portal under Application Status."
+              : "Please log in to the Student Portal, update your course selections based on the remarks above, and resubmit your application."
+          }
+        </p>
+        <p style="font-size: 12px; color: #94a3b8; margin-top: 30px; text-align: center;">
+          This is an automated notification from the DIU Course Registration Platform. Please do not reply directly to this email.
+        </p>
+      </div>
+    `,
+  };
+}

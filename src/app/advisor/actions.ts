@@ -6,6 +6,7 @@ import { cookies } from "next/headers";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { getCurrentUser, getCurrentProfile, requireAssignedRegistration } from "@/lib/auth/roles";
+import { sendEmail, generateAdvisorDecisionEmail } from "@/lib/email/resend";
 import {
   MOCK_ADVISEE_QUEUE,
   MOCK_SECTIONS,
@@ -118,6 +119,47 @@ export async function finalizeAdvisorReviewAction({
         success: false,
         error: `Database error: Failed to record advisor determination (${updateError.message}).`,
       };
+    }
+
+    // Best-effort transactional email notification to student
+    try {
+      const { data: regMeta } = await supabase
+        .from("registrations")
+        .select(
+          `
+          semester:semesters(name, season, year),
+          student:profiles!registrations_student_id_fkey(full_name, diu_id, email)
+        `
+        )
+        .eq("id", registrationId)
+        .maybeSingle();
+
+      const meta = regMeta as unknown as {
+        semester?: { name?: string | null; season: string; year: number } | null;
+        student?: { full_name: string; diu_id: string | null; email: string } | null;
+      } | null;
+
+      if (meta?.student?.email) {
+        const semName = meta.semester
+          ? meta.semester.name ||
+            `${meta.semester.season.charAt(0).toUpperCase() + meta.semester.season.slice(1)} ${meta.semester.year}`
+          : "Active Semester";
+        const emailContent = generateAdvisorDecisionEmail({
+          studentName: meta.student.full_name,
+          studentId: meta.student.diu_id || "",
+          semesterName: semName,
+          advisorName: profile.full_name,
+          decision: action === "approve" ? "approved" : "rejected",
+          advisorNotes: notes || null,
+        });
+        await sendEmail({
+          to: meta.student.email,
+          subject: emailContent.subject,
+          html: emailContent.html,
+        });
+      }
+    } catch {
+      // Non-blocking email dispatch
     }
   } catch (err: unknown) {
     if (process.env.NODE_ENV === "production" || isSupabaseConfigured()) {
