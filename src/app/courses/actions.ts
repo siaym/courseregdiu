@@ -248,16 +248,20 @@ export async function submitStudentRegistration(
       };
     }
 
-    const isEligible = await isCourseEligibleForBatch(
-      activeSemesterId,
-      studentBatch,
-      c.courseId
-    );
-    if (!isEligible) {
-      return {
-        success: false,
-        error: `Course eligibility error: ${authCourse?.code || c.courseCode} is not configured for Batch ${studentBatch} in ${activeSemesterLabel}.`,
-      };
+    // General courses must be configured for the student's batch & semester;
+    // Retake courses may be any active course from the curriculum catalog.
+    if (c.courseType !== "retake") {
+      const isEligible = await isCourseEligibleForBatch(
+        activeSemesterId,
+        studentBatch,
+        c.courseId
+      );
+      if (!isEligible) {
+        return {
+          success: false,
+          error: `Course eligibility error: ${authCourse?.code || c.courseCode} is not configured for Batch ${studentBatch} in ${activeSemesterLabel}. Mark it as Retake if retaking from another term.`,
+        };
+      }
     }
 
     // Never trust browser-submitted course code, title, or credits when authoritative DB record exists
