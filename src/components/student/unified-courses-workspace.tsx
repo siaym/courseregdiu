@@ -470,7 +470,7 @@ export function UnifiedCoursesWorkspace({
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  const [showRoutinePreview, setShowRoutinePreview] = React.useState(true);
+  const [showRoutinePreview, setShowRoutinePreview] = React.useState(false);
   // Available sections lookup helper (prioritizing live DB sections)
   const getCourseSections = React.useCallback(
     (courseId: string, courseRef?: ExtendedCourse): ExtendedSection[] => {
@@ -481,24 +481,55 @@ export function UnifiedCoursesWorkspace({
       const isLab =
         (courseRef?.title || "").toLowerCase().includes("lab") ||
         (courseRef?.credits ?? 3.0) <= 1.5;
-      const sectionName = isLab ? `${secBase}${preferredLabSubgroup}` : secBase;
+
+      if (isLab) {
+        return [
+          {
+            id: `sec-${courseId}-${secBase.toLowerCase()}1`,
+            course_id: courseId,
+            section_name: `${secBase}1`,
+            semester_id: selectedSemesterId || "active",
+            capacity: 25,
+            enrolled_count: 0,
+            credits: courseRef?.credits ?? 1.5,
+            room: null,
+            schedule: [],
+            instructor_name: null,
+            created_at: new Date().toISOString(),
+          },
+          {
+            id: `sec-${courseId}-${secBase.toLowerCase()}2`,
+            course_id: courseId,
+            section_name: `${secBase}2`,
+            semester_id: selectedSemesterId || "active",
+            capacity: 25,
+            enrolled_count: 0,
+            credits: courseRef?.credits ?? 1.5,
+            room: null,
+            schedule: [],
+            instructor_name: null,
+            created_at: new Date().toISOString(),
+          },
+        ];
+      }
+
       return [
         {
-          id: `sec-${courseId}-${sectionName.toLowerCase()}`,
+          id: `sec-${courseId}-${secBase.toLowerCase()}`,
           course_id: courseId,
-          section_name: sectionName,
+          section_name: secBase,
           semester_id: selectedSemesterId || "active",
-          capacity: isLab ? 25 : 40,
+          capacity: 50,
           enrolled_count: 0,
           credits: courseRef?.credits ?? 3.0,
-          room: "KT-505",
+          room: null,
           schedule: [],
-          instructor_name: "Assigned Faculty",
+          instructor_name: null,
           created_at: new Date().toISOString(),
         },
       ];
     },
-    [desiredSection, initialSections, preferredLabSubgroup, selectedBatch, selectedSemesterId]
+    [desiredSection, initialSections, selectedBatch, selectedSemesterId]
   );
 
   // Step 2: Selected Courses Cart (loaded from saved DB registration or starts empty)
@@ -1592,18 +1623,22 @@ export function UnifiedCoursesWorkspace({
                 </span>
               </div>
               <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowRoutinePreview((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                    showRoutinePreview
-                      ? "bg-[#062822] border-[#064e3b] text-emerald-300"
-                      : "bg-[#0b0f19] border-[#1c263c] text-slate-300 hover:text-white"
-                  }`}
-                >
-                  <Calendar className="h-3.5 w-3.5" />
-                  <span>{showRoutinePreview ? "Hide Routine" : "Show Routine"}</span>
-                </button>
+                {selectedCourses.some(
+                  (item) => Array.isArray(item.section.schedule) && item.section.schedule.length > 0
+                ) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowRoutinePreview((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                      showRoutinePreview
+                        ? "bg-[#062822] border-[#064e3b] text-emerald-300"
+                        : "bg-[#0b0f19] border-[#1c263c] text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    <Calendar className="h-3.5 w-3.5" />
+                    <span>{showRoutinePreview ? "Hide Routine" : "Show Routine"}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setCurrentStep(1)}
@@ -1614,22 +1649,25 @@ export function UnifiedCoursesWorkspace({
               </div>
             </div>
 
-            {/* Live Weekly Class Routine Preview */}
-            {showRoutinePreview && (
-              <div className="p-4 rounded-xl border border-[#1c263c] bg-[#121827]">
-                <RoutineGrid
-                  compact
-                  items={selectedCourses.map((item) => ({
-                    id: item.course.id,
-                    courseCode: item.course.code,
-                    courseTitle: item.course.title,
-                    sectionName: item.section.section_name,
-                    room: item.section.room,
-                    schedule: Array.isArray(item.section.schedule) ? item.section.schedule : [],
-                  }))}
-                />
-              </div>
-            )}
+            {/* Live Weekly Class Routine Preview (only when schedules exist and toggled on) */}
+            {showRoutinePreview &&
+              selectedCourses.some(
+                (item) => Array.isArray(item.section.schedule) && item.section.schedule.length > 0
+              ) && (
+                <div className="p-4 rounded-xl border border-[#1c263c] bg-[#121827]">
+                  <RoutineGrid
+                    compact
+                    items={selectedCourses.map((item) => ({
+                      id: item.course.id,
+                      courseCode: item.course.code,
+                      courseTitle: item.course.title,
+                      sectionName: item.section.section_name,
+                      room: item.section.room,
+                      schedule: Array.isArray(item.section.schedule) ? item.section.schedule : [],
+                    }))}
+                  />
+                </div>
+              )}
 
             {/* SINGLE PROMINENT COURSE SEARCH (No department or level dropdowns) */}
             <div className="p-3.5 rounded-xl border border-[#1c263c] bg-[#121827] space-y-2">
