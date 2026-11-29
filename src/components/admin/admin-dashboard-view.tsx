@@ -206,8 +206,8 @@ export function AdminDashboardView({ overview, systemSettings }: AdminDashboardV
         <div className="rounded-xl border border-[#1c263c] bg-[#121827] p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-white">Registration Applications</h2>
-            <Link href="/advisor/queue" className="text-xs text-sky-400 hover:underline">
-              Advisor Queue &rarr;
+            <Link href="/admin/registrations" className="text-xs text-sky-400 hover:underline">
+              Manage Applications &rarr;
             </Link>
           </div>
           <div className="grid grid-cols-3 gap-3">

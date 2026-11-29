@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { requireAdmin } from "@/lib/auth/roles";
 import { normalizeEmail } from "@/lib/auth/email-authorization";
@@ -557,4 +558,88 @@ export async function getPaymentAuditTrailAction(
   await requireAdmin();
   const records = await getPaymentAuditTrail(studentId, semesterId);
   return { success: true, records };
+}
+
+/**
+ * Admin action: Removes/resets a student's registration application (including approved ones)
+ * so the student can start from the beginning and the advisor panel updates accordingly.
+ */
+export async function deleteRegistrationByAdminAction(
+  registrationId: string
+): Promise<AdminActionResult<null>> {
+  const { user: adminUser, profile: adminProfile } = await requireAdmin();
+
+  if (!registrationId) {
+    return { success: false, error: "Registration ID is required." };
+  }
+
+  try {
+    const adminClient = getSupabaseAdminClient();
+
+    const { data: existing } = await adminClient
+      .from("registrations")
+      .select("id, student_id, semester_id, status, previous_section, desired_section")
+      .eq("id", registrationId)
+      .maybeSingle();
+
+    if (!existing) {
+      return { success: false, error: "Registration application not found." };
+    }
+
+    // 1. Delete registration_items first
+    const { error: itemsErr } = await adminClient
+      .from("registration_items")
+      .delete()
+      .eq("registration_id", registrationId);
+
+    if (itemsErr) {
+      return { success: false, error: `Failed to delete registration items: ${itemsErr.message}` };
+    }
+
+    // 2. Delete registration row
+    const { error: regErr } = await adminClient
+      .from("registrations")
+      .delete()
+      .eq("id", registrationId);
+
+    if (regErr) {
+      return { success: false, error: `Failed to delete registration: ${regErr.message}` };
+    }
+
+    // 3. Record immutable admin audit log
+    try {
+      await (
+        adminClient.from("admin_audit_logs") as unknown as {
+          insert: (p: unknown) => Promise<unknown>;
+        }
+      ).insert({
+        actor_id: adminUser.id,
+        actor_role: adminProfile.role,
+        action: "REGISTRATION_REMOVED_BY_ADMIN",
+        entity_type: "registration",
+        entity_id: registrationId,
+        before_data: existing,
+        after_data: null,
+      });
+    } catch {
+      // Non-blocking audit log
+    }
+
+    revalidatePath("/admin");
+    revalidatePath("/admin/registrations");
+    revalidatePath("/advisor");
+    revalidatePath("/advisor/queue");
+    revalidatePath("/advisor/students");
+    revalidatePath("/advisor/history");
+    revalidatePath("/dashboard");
+    revalidatePath("/courses");
+    revalidatePath("/student/tracking");
+
+    return { success: true, data: null };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to remove registration.",
+    };
+  }
 }

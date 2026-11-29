@@ -70,6 +70,7 @@ export function Sidebar({ role, isOpen, onClose }: SidebarProps) {
 
   const adminLinks: NavItem[] = [
     { title: "Overview", href: "/admin", icon: Home },
+    { title: "Registrations", href: "/admin/registrations", icon: FileText },
     { title: "Advisor Management", href: "/admin/advisors", icon: UserCheck },
     { title: "Student Assignments", href: "/admin/assignments", icon: GitBranch },
     { title: "Advisor Roster Import", href: "/admin/import", icon: FileSpreadsheet },
