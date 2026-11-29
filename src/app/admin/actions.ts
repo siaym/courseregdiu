@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { isSupabaseConfigured, getSupabaseServiceRoleKey } from "@/lib/supabase/config";
 import { requireAdmin } from "@/lib/auth/roles";
 import { normalizeEmail } from "@/lib/auth/email-authorization";
 import {
@@ -574,9 +574,10 @@ export async function deleteRegistrationByAdminAction(
   }
 
   try {
-    const adminClient = getSupabaseAdminClient();
+    const hasServiceKey = Boolean(getSupabaseServiceRoleKey());
+    const dbClient = hasServiceKey ? getSupabaseAdminClient() : await getSupabaseServerClient();
 
-    const { data: existing } = await adminClient
+    const { data: existing } = await dbClient
       .from("registrations")
       .select("id, student_id, semester_id, status, previous_section, desired_section")
       .eq("id", registrationId)
@@ -587,7 +588,7 @@ export async function deleteRegistrationByAdminAction(
     }
 
     // 1. Delete registration_items first
-    const { error: itemsErr } = await adminClient
+    const { error: itemsErr } = await dbClient
       .from("registration_items")
       .delete()
       .eq("registration_id", registrationId);
@@ -596,20 +597,28 @@ export async function deleteRegistrationByAdminAction(
       return { success: false, error: `Failed to delete registration items: ${itemsErr.message}` };
     }
 
-    // 2. Delete registration row
-    const { error: regErr } = await adminClient
+    // 2. Delete registration row (verify deletion actually occurred)
+    const { data: deletedRows, error: regErr } = await dbClient
       .from("registrations")
       .delete()
-      .eq("id", registrationId);
+      .eq("id", registrationId)
+      .select("id");
 
     if (regErr) {
       return { success: false, error: `Failed to delete registration: ${regErr.message}` };
+    }
+    if (!deletedRows || deletedRows.length === 0) {
+      return {
+        success: false,
+        error:
+          "Unable to delete registration. Please configure SUPABASE_SERVICE_ROLE_KEY in Vercel or grant Admin DELETE policy on registrations.",
+      };
     }
 
     // 3. Record immutable admin audit log
     try {
       await (
-        adminClient.from("admin_audit_logs") as unknown as {
+        dbClient.from("admin_audit_logs") as unknown as {
           insert: (p: unknown) => Promise<unknown>;
         }
       ).insert({

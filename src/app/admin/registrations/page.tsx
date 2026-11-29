@@ -1,6 +1,6 @@
 import { AppShell } from "@/components/shell/app-shell";
 import { requireAdmin } from "@/lib/auth/roles";
-import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
 import {
   AdminRegistrationsView,
   type AdminRegistrationRecord,
@@ -24,8 +24,8 @@ export default async function AdminRegistrationsPage({
   let records: AdminRegistrationRecord[] = [];
 
   try {
-    const adminClient = getSupabaseAdminClient();
-    const { data: semRows } = await adminClient
+    const supabase = await getSupabaseServerClient();
+    const { data: semRows } = await supabase
       .from("semesters")
       .select("id, name, season, year, is_active, is_archived")
       .eq("is_archived", false)
@@ -56,7 +56,7 @@ export default async function AdminRegistrationsPage({
         activeSem.name ||
         `${activeSem.season.charAt(0).toUpperCase() + activeSem.season.slice(1)} ${activeSem.year}`;
 
-      const { data: regRows } = await adminClient
+      const { data: regRows } = await supabase
         .from("registrations")
         .select(
           `
