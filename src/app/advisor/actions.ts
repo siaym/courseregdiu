@@ -121,22 +121,44 @@ export async function finalizeAdvisorReviewAction({
       };
     }
 
-    // Best-effort transactional email notification to student
+    // Best-effort transactional email notification to student with course & section breakdown
     try {
       const { data: regMeta } = await supabase
         .from("registrations")
         .select(
           `
+          desired_section,
           semester:semesters(name, season, year),
-          student:profiles!registrations_student_id_fkey(full_name, diu_id, email)
+          student:profiles!registrations_student_id_fkey(full_name, diu_id, email),
+          items:registration_items(
+            status,
+            course_type,
+            classification,
+            course_code_snapshot,
+            course_title_snapshot,
+            credits_snapshot,
+            course:courses(code, title, credits),
+            section:sections(section_name)
+          )
         `
         )
         .eq("id", registrationId)
         .maybeSingle();
 
       const meta = regMeta as unknown as {
+        desired_section?: string | null;
         semester?: { name?: string | null; season: string; year: number } | null;
         student?: { full_name: string; diu_id: string | null; email: string } | null;
+        items?: Array<{
+          status: string;
+          course_type?: string | null;
+          classification?: string | null;
+          course_code_snapshot?: string | null;
+          course_title_snapshot?: string | null;
+          credits_snapshot?: number | null;
+          course?: { code: string; title: string; credits: number } | null;
+          section?: { section_name: string } | null;
+        }>;
       } | null;
 
       if (meta?.student?.email) {
@@ -144,6 +166,27 @@ export async function finalizeAdvisorReviewAction({
           ? meta.semester.name ||
             `${meta.semester.season.charAt(0).toUpperCase() + meta.semester.season.slice(1)} ${meta.semester.year}`
           : "Active Semester";
+
+        const emailCourses = (meta.items || [])
+          .filter((it) => it.status !== "dropped")
+          .map((it) => {
+            const code = it.course?.code || it.course_code_snapshot || "COURSE";
+            const title = it.course?.title || it.course_title_snapshot || "Course";
+            const credits = Number(it.course?.credits ?? it.credits_snapshot ?? 0);
+            const isLab = title.toLowerCase().includes("lab") || credits <= 1.5;
+            const fallbackSec = meta.desired_section
+              ? isLab
+                ? `${meta.desired_section}1`
+                : meta.desired_section
+              : "TBA";
+            const sectionName = it.section?.section_name || fallbackSec;
+            const courseType: "general" | "retake" =
+              it.course_type === "retake" || it.classification === "retake"
+                ? "retake"
+                : "general";
+            return { code, title, sectionName, courseType, credits };
+          });
+
         const emailContent = generateAdvisorDecisionEmail({
           studentName: meta.student.full_name,
           studentId: meta.student.diu_id || "",
@@ -151,6 +194,7 @@ export async function finalizeAdvisorReviewAction({
           advisorName: profile.full_name,
           decision: action === "approve" ? "approved" : "rejected",
           advisorNotes: notes || null,
+          courses: emailCourses,
         });
         await sendEmail({
           to: meta.student.email,

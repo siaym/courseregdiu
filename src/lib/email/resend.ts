@@ -80,6 +80,14 @@ export function generateRegistrationSubmittedEmail(params: {
   };
 }
 
+export interface AdvisorDecisionEmailCourse {
+  code: string;
+  title: string;
+  sectionName: string;
+  courseType: "general" | "retake";
+  credits: number;
+}
+
 export function generateAdvisorDecisionEmail(params: {
   studentName: string;
   studentId: string;
@@ -87,6 +95,7 @@ export function generateAdvisorDecisionEmail(params: {
   advisorName: string;
   decision: "approved" | "rejected";
   advisorNotes?: string | null;
+  courses?: AdvisorDecisionEmailCourse[];
 }) {
   const isApproved = params.decision === "approved";
   const statusTitle = isApproved
@@ -97,6 +106,57 @@ export function generateAdvisorDecisionEmail(params: {
   const statusSummary = isApproved
     ? `Your course registration application for <strong>${params.semesterName}</strong> has been officially approved and enrolled by your academic advisor (<strong>${params.advisorName}</strong>).`
     : `Your academic advisor (<strong>${params.advisorName}</strong>) has reviewed your registration application for <strong>${params.semesterName}</strong> and requested revisions before approval.`;
+
+  const courseList = params.courses || [];
+  const totalCredits = courseList.reduce((sum, c) => sum + c.credits, 0);
+  const coursesTableHtml =
+    courseList.length > 0
+      ? `
+        <div style="margin: 20px 0;">
+          <p style="margin: 0 0 8px 0; font-size: 13px; font-weight: 700; color: #0f172a;">
+            Registered Courses &amp; Sections (${courseList.length} Courses • ${totalCredits.toFixed(1)} Credits)
+          </p>
+          <table style="width: 100%; border-collapse: collapse; font-size: 13px; border: 1px solid #e2e8f0;">
+            <thead>
+              <tr style="background-color: #f8fafc; text-align: left; color: #475569;">
+                <th style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0;">Course</th>
+                <th style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0;">Section</th>
+                <th style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0;">Type</th>
+                <th style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0; text-align: right;">Credits</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${courseList
+                .map(
+                  (c) => `
+                <tr>
+                  <td style="padding: 8px 10px; border-bottom: 1px solid #f1f5f9;">
+                    <strong style="color: #006a4e; font-family: monospace;">${c.code}</strong><br />
+                    <span style="color: #334155; font-size: 12px;">${c.title}</span>
+                  </td>
+                  <td style="padding: 8px 10px; border-bottom: 1px solid #f1f5f9; font-family: monospace; color: #0f172a;">
+                    ${c.sectionName}
+                  </td>
+                  <td style="padding: 8px 10px; border-bottom: 1px solid #f1f5f9; text-transform: capitalize; color: #475569;">
+                    ${c.courseType}
+                  </td>
+                  <td style="padding: 8px 10px; border-bottom: 1px solid #f1f5f9; text-align: right; font-family: monospace; color: #0f172a;">
+                    ${c.credits.toFixed(1)}
+                  </td>
+                </tr>`
+                )
+                .join("")}
+            </tbody>
+            <tfoot>
+              <tr style="background-color: #f8fafc; font-weight: 700;">
+                <td colspan="3" style="padding: 8px 10px; color: #0f172a;">Total Credits</td>
+                <td style="padding: 8px 10px; text-align: right; font-family: monospace; color: #006a4e;">${totalCredits.toFixed(1)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      `
+      : "";
 
   return {
     subject: `[DIU Registration] ${isApproved ? "Approved" : "Revisions Requested"} - ${params.semesterName}`,
@@ -109,6 +169,7 @@ export function generateAdvisorDecisionEmail(params: {
         <h3 style="color: #0f172a;">${statusTitle}</h3>
         <p>Dear <strong>${params.studentName}</strong> (ID: ${params.studentId || "DIU Student"}),</p>
         <p>${statusSummary}</p>
+        ${coursesTableHtml}
         ${
           params.advisorNotes
             ? `<div style="background-color: #f8fafc; border-left: 4px solid ${accentBorder}; padding: 12px; margin: 20px 0;">
