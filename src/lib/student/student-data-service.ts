@@ -274,6 +274,17 @@ export async function getStudentRegistrationDetail(
         id,
         status,
         course_type,
+        classification,
+        course_id,
+        course_code_snapshot,
+        course_title_snapshot,
+        credits_snapshot,
+        course:courses (
+          id,
+          code,
+          title,
+          credits
+        ),
         section:sections (
           id,
           section_name,
@@ -296,6 +307,17 @@ export async function getStudentRegistrationDetail(
       id: string;
       status: string;
       course_type?: string | null;
+      classification?: string | null;
+      course_id?: string | null;
+      course_code_snapshot?: string | null;
+      course_title_snapshot?: string | null;
+      credits_snapshot?: number | null;
+      course?: {
+        id: string;
+        code: string;
+        title: string;
+        credits: number;
+      } | null;
       section: {
         id: string;
         section_name: string;
@@ -312,23 +334,33 @@ export async function getStudentRegistrationDetail(
     }>;
 
     const courses: StudentRegisteredCourseItem[] = rawItems
-      .filter((it) => it.section && it.section.course)
+      .filter((it) => Boolean(it.section?.course || it.course || it.course_code_snapshot))
       .map((it) => {
-        const sec = it.section!;
-        const crs = sec.course!;
+        const sec = it.section;
+        const crs = sec?.course || it.course;
+        const courseCode = crs?.code || it.course_code_snapshot || "COURSE";
+        const courseTitle = crs?.title || it.course_title_snapshot || "Course";
+        const credits = Number(crs?.credits ?? it.credits_snapshot ?? 0);
+        const courseId = crs?.id || it.course_id || it.id;
+        const isLab = courseTitle.toLowerCase().includes("lab") || credits <= 1.5;
+        const fallbackSectionName = reg.desired_section
+          ? isLab
+            ? `${reg.desired_section}1`
+            : reg.desired_section
+          : "TBA";
         const courseType: "general" | "retake" =
-          it.course_type === "retake" ? "retake" : "general";
+          it.course_type === "retake" || it.classification === "retake" ? "retake" : "general";
         return {
           itemId: it.id,
-          courseId: crs.id,
-          courseCode: crs.code,
-          courseTitle: crs.title,
-          credits: Number(crs.credits) || 0,
-          sectionId: sec.id,
-          sectionName: sec.section_name,
-          room: sec.room,
-          instructorName: sec.instructor_name,
-          schedule: Array.isArray(sec.schedule) ? sec.schedule : [],
+          courseId,
+          courseCode,
+          courseTitle,
+          credits,
+          sectionId: sec?.id || `unlinked-${it.id}`,
+          sectionName: sec?.section_name || fallbackSectionName,
+          room: sec?.room || null,
+          instructorName: sec?.instructor_name || null,
+          schedule: sec && Array.isArray(sec.schedule) ? sec.schedule : [],
           courseType,
           itemStatus: it.status,
         };

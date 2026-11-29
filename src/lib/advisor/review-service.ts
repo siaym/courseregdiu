@@ -114,6 +114,7 @@ export async function getAdvisorReviewDetail(
         submitted_at,
         reviewed_at,
         advisor_notes,
+        payment_cleared,
         payment_reference,
         semester:semesters (
           id,
@@ -149,6 +150,7 @@ export async function getAdvisorReviewDetail(
       submitted_at: string | null;
       reviewed_at: string | null;
       advisor_notes: string | null;
+      payment_cleared: boolean | null;
       payment_reference: string | null;
       semester: { id: string; name?: string | null; season: string; year: number } | null;
       student: {
@@ -180,6 +182,18 @@ export async function getAdvisorReviewDetail(
           id,
           status,
           course_type,
+          classification,
+          course_id,
+          course_code_snapshot,
+          course_title_snapshot,
+          credits_snapshot,
+          course:courses (
+            id,
+            code,
+            title,
+            credits,
+            prerequisite_codes
+          ),
           section:sections (
             id,
             section_name,
@@ -212,6 +226,18 @@ export async function getAdvisorReviewDetail(
       id: string;
       status: string;
       course_type?: string | null;
+      classification?: string | null;
+      course_id?: string | null;
+      course_code_snapshot?: string | null;
+      course_title_snapshot?: string | null;
+      credits_snapshot?: number | null;
+      course?: {
+        id: string;
+        code: string;
+        title: string;
+        credits: number;
+        prerequisite_codes: string[] | null;
+      } | null;
       section: {
         id: string;
         section_name: string;
@@ -232,7 +258,7 @@ export async function getAdvisorReviewDetail(
 
     // Fetch available sections for all courses in this registration for this semester
     const courseIds = rawItems
-      .map((it) => it.section?.course?.id)
+      .map((it) => it.section?.course?.id || it.course?.id || it.course_id)
       .filter((cid): cid is string => Boolean(cid));
 
     const sectionsByCourse: Record<string, AdvisorReviewItemSection[]> = {};
@@ -269,31 +295,55 @@ export async function getAdvisorReviewDetail(
     }
 
     const items: AdvisorReviewCourseItem[] = rawItems
-      .filter((it) => it.section && it.section.course)
+      .filter((it) => Boolean(it.section?.course || it.course || it.course_code_snapshot))
       .map((it) => {
-        const sec = it.section!;
-        const crs = sec.course!;
-        const currentSec: AdvisorReviewItemSection = {
-          id: sec.id,
-          section_name: sec.section_name,
-          capacity: sec.capacity,
-          enrolled_count: sec.enrolled_count,
-          room: sec.room,
-          instructor_name: sec.instructor_name,
-          schedule: Array.isArray(sec.schedule) ? sec.schedule : [],
-        };
-        const avail = sectionsByCourse[crs.id] || [currentSec];
+        const sec = it.section;
+        const crs = sec?.course || it.course;
+        const code = crs?.code || it.course_code_snapshot || "COURSE";
+        const title = crs?.title || it.course_title_snapshot || "Course";
+        const credits = Number(crs?.credits ?? it.credits_snapshot ?? 0);
+        const courseId = crs?.id || it.course_id || it.id;
+        const isLab = title.toLowerCase().includes("lab") || credits <= 1.5;
+        const fallbackSecName = reg.desired_section
+          ? isLab
+            ? `${reg.desired_section}1`
+            : reg.desired_section
+          : "TBA";
+
+        const currentSec: AdvisorReviewItemSection = sec
+          ? {
+              id: sec.id,
+              section_name: sec.section_name,
+              capacity: sec.capacity,
+              enrolled_count: sec.enrolled_count,
+              room: sec.room,
+              instructor_name: sec.instructor_name,
+              schedule: Array.isArray(sec.schedule) ? sec.schedule : [],
+            }
+          : {
+              id: `unlinked-${it.id}`,
+              section_name: fallbackSecName,
+              capacity: isLab ? 25 : 50,
+              enrolled_count: 0,
+              room: null,
+              instructor_name: null,
+              schedule: [],
+            };
+        const avail = sectionsByCourse[courseId] || [currentSec];
+
+        const resolvedType =
+          it.course_type === "retake" || it.classification === "retake" ? "retake" : "general";
 
         return {
           itemId: it.id,
           status: it.status,
-          courseType: it.course_type === "retake" ? "retake" : "general",
+          courseType: resolvedType,
           course: {
-            id: crs.id,
-            code: crs.code,
-            title: crs.title,
-            credits: Number(crs.credits) || 0,
-            prerequisite_codes: Array.isArray(crs.prerequisite_codes)
+            id: courseId,
+            code,
+            title,
+            credits,
+            prerequisite_codes: Array.isArray(crs?.prerequisite_codes)
               ? crs.prerequisite_codes
               : [],
           },
@@ -366,9 +416,16 @@ export async function getAdvisorReviewDetail(
         alternativeEmails: altEmails,
       },
       paymentClearance: {
-        status: clearance?.status || "awaiting_verification",
+        status:
+          clearance?.status === "cleared" || reg.payment_cleared
+            ? "cleared"
+            : clearance?.status || "awaiting_verification",
         reference: clearance?.referenceCode || reg.payment_reference,
-        notes: clearance?.notes || null,
+        notes:
+          clearance?.notes ||
+          (reg.payment_cleared
+            ? "Student declared tuition paid on registration submission."
+            : null),
       },
       items,
       totalCredits: items.reduce((sum, it) => sum + it.course.credits, 0),

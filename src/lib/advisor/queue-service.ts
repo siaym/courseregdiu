@@ -170,6 +170,8 @@ export async function getAdvisorApplicationCenterData({
             registration_items(
               id,
               course_type,
+              classification,
+              credits_snapshot,
               status,
               section:sections(
                 id,
@@ -203,6 +205,8 @@ export async function getAdvisorApplicationCenterData({
               registration_items: Array<{
                 id: string;
                 course_type: string;
+                classification?: string | null;
+                credits_snapshot?: number | null;
                 status: string;
                 section: {
                   id: string;
@@ -215,7 +219,7 @@ export async function getAdvisorApplicationCenterData({
                     title: string;
                     credits: number;
                   };
-                };
+                } | null;
               }>;
             }> | null;
           };
@@ -235,9 +239,14 @@ export async function getAdvisorApplicationCenterData({
           let retakeCount = 0;
 
           items.forEach((it) => {
-            const cr = (it.section as unknown as { course: { credits: number } })?.course?.credits || 3.0;
+            const cr =
+              Number(
+                (it.section as unknown as { course?: { credits?: number } })?.course?.credits ??
+                  it.credits_snapshot ??
+                  3.0
+              ) || 0;
             totalCredits += cr;
-            if (it.course_type === "retake") retakeCount++;
+            if (it.course_type === "retake" || it.classification === "retake") retakeCount++;
             else generalCount++;
           });
 
