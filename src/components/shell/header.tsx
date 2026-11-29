@@ -126,7 +126,7 @@ export function Header({
     : [
         { title: "Course Registration", desc: "Select sections & submit advising slip", href: "/courses", icon: BookOpen },
         { title: "Application Status", desc: "Track advisor review & clearance", href: "/student/tracking", icon: FileText },
-        { title: "Weekly Schedule", desc: "View your Sat–Thu class timetable", href: "/schedule", icon: Calendar },
+        { title: "Academic History", desc: "Completed terms & CGPA summary", href: "/student/history", icon: GraduationCap },
       ];
 
   return (

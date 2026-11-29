@@ -57,8 +57,8 @@ export function StudentHomeView({
 
   const ctaConfig = isApproved
     ? {
-        href: "/schedule",
-        label: "View Weekly Schedule",
+        href: "/student/tracking",
+        label: "View Advising Slip",
         pill: "Enrolled",
         pillClass: "bg-[#062822] border-[#064e3b] text-[#10b981]",
         dotClass: "bg-[#10b981]",
@@ -420,18 +420,18 @@ export function StudentHomeView({
       {/* Quick Student Tools */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Link
-          href="/schedule"
+          href="/courses"
           className="bg-[#121827] hover:bg-[#151d30] border border-[#1c263c] rounded-2xl p-4 flex items-center gap-3.5 transition-colors group"
         >
           <div className="h-10 w-10 rounded-xl bg-[#172136] flex items-center justify-center text-sky-400 shrink-0">
-            <Calendar className="h-5 w-5" />
+            <BookOpen className="h-5 w-5" />
           </div>
           <div className="min-w-0">
             <div className="text-sm font-semibold text-white group-hover:text-emerald-400 transition-colors">
-              Weekly Schedule
+              Course Registration
             </div>
             <div className="text-xs text-[#8e9db2] truncate">
-              View Sat–Thu class timetable
+              Select sections &amp; preview routine
             </div>
           </div>
         </Link>

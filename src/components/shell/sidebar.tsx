@@ -55,7 +55,6 @@ export function Sidebar({ role, isOpen, onClose }: SidebarProps) {
   const studentLinks: NavItem[] = [
     { title: "Home", href: "/dashboard", icon: Home },
     { title: "Course Registration", href: "/courses", icon: BookOpen },
-    { title: "Weekly Schedule", href: "/schedule", icon: Calendar },
     { title: "Application Status", href: "/student/tracking", icon: FileText },
     { title: "Academic History", href: "/student/history", icon: GraduationCap },
     { title: "Profile", href: "/student/profile", icon: User },
