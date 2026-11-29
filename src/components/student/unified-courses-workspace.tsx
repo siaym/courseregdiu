@@ -619,14 +619,10 @@ export function UnifiedCoursesWorkspace({
   const paymentStatus = paymentClearance?.status || "awaiting_verification";
   const isPaid = paymentStatus === "cleared";
 
-  // Credit calculation
+  // Credit calculation (no hard credit cap; multiple retakes permitted)
   const totalCredits = React.useMemo(() => {
     return selectedCourses.reduce((sum, item) => sum + (item.section.credits || item.course.credits || 3.0), 0);
   }, [selectedCourses]);
-
-  const maxAllowedCredits = 15.0; // Standard DIU undergraduate term cap
-  const remainingCredits = Math.max(0, maxAllowedCredits - totalCredits);
-  const isCreditOverload = totalCredits > maxAllowedCredits;
 
   const generalCourseCount = React.useMemo(() => {
     return selectedCourses.filter((c) => c.courseType === "general").length;
@@ -759,14 +755,6 @@ export function UnifiedCoursesWorkspace({
         type: "warning",
       });
       return;
-    }
-
-    const courseCredits = targetSection.credits || course.credits || 3.0;
-    if (totalCredits + courseCredits > maxAllowedCredits) {
-      setFeedback({
-        text: `Credit limit warning: Total load would reach ${(totalCredits + courseCredits).toFixed(1)} Cr (maximum cap: ${maxAllowedCredits} Cr).`,
-        type: "warning",
-      });
     }
 
     setSelectedCourses((prev) => [
@@ -2015,21 +2003,17 @@ export function UnifiedCoursesWorkspace({
                 </div>
               </div>
 
-              {/* Credit Meter */}
-              <div className="space-y-1.5">
+              {/* Credit Summary */}
+              <div className="p-3 rounded-lg bg-[#0b0f19] border border-[#1c263c] space-y-1">
                 <div className="flex items-center justify-between text-xs font-mono">
-                  <span className="text-[#8e9db2]">Credit Load:</span>
-                  <span className={isCreditOverload ? "text-rose-400 font-bold" : "text-emerald-400 font-bold"}>
-                    {totalCredits.toFixed(1)} / {maxAllowedCredits.toFixed(1)} Cr
+                  <span className="text-[#8e9db2]">Total Credit Load:</span>
+                  <span className="text-emerald-400 font-bold">
+                    {totalCredits.toFixed(1)} Cr
                   </span>
                 </div>
-                <Progress
-                  value={Math.min((totalCredits / maxAllowedCredits) * 100, 100)}
-                  className={`h-2 ${isCreditOverload ? "[&>div]:bg-rose-500" : "[&>div]:bg-[#008764]"}`}
-                />
-                <div className="flex justify-between text-[10px] text-slate-500 font-mono">
+                <div className="flex justify-between text-[11px] text-slate-400 font-mono">
                   <span>{selectedCourses.length} Courses Selected</span>
-                  <span>Remaining: {remainingCredits.toFixed(1)} Cr</span>
+                  <span>No credit cap (retakes allowed)</span>
                 </div>
               </div>
 
@@ -2114,7 +2098,7 @@ export function UnifiedCoursesWorkspace({
               {/* Navigation Actions */}
               <div className="space-y-2 pt-1 border-t border-[#1c263c]">
                 <Button
-                  disabled={selectedCourses.length === 0 || isCreditOverload}
+                  disabled={selectedCourses.length === 0}
                   onClick={() => setCurrentStep(3)}
                   className="w-full bg-white hover:bg-slate-100 text-[#0b0f19] text-xs font-semibold h-9 rounded-xl shadow-xs transition-all disabled:opacity-40"
                 >
@@ -2324,7 +2308,7 @@ export function UnifiedCoursesWorkspace({
               </Button>
 
               <Button
-                disabled={isSubmitting || isCreditOverload}
+                disabled={isSubmitting}
                 onClick={handleFinalSubmit}
                 className="w-full sm:w-auto bg-white hover:bg-slate-100 text-[#0b0f19] font-semibold text-xs px-6 h-9 rounded-xl shadow-xs transition-all disabled:opacity-40"
               >

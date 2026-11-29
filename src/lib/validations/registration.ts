@@ -26,7 +26,7 @@ export const studentRegistrationSubmitSchema = z.object({
   courses: z
     .array(courseSelectionItemSchema)
     .min(1, "Select at least 1 course to submit registration application")
-    .max(8, "Cannot register for more than 8 courses simultaneously"),
+    .max(20, "Cannot register for more than 20 courses simultaneously"),
   isPaid: z.boolean().optional().default(true),
 });
 
@@ -38,7 +38,7 @@ export const courseRegistrationDraftSchema = z.object({
   sectionIds: z
     .array(z.string().uuid("Invalid section ID"))
     .min(1, "Select at least 1 course section to register")
-    .max(8, "Cannot register for more than 8 sections simultaneously"),
+    .max(20, "Cannot register for more than 20 sections simultaneously"),
 });
 
 export const advisorReviewActionSchema = z.object({
