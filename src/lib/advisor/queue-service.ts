@@ -327,8 +327,15 @@ export async function getAdvisorApplicationCenterData({
             }),
           }));
 
+        // Fetch real advisor profile row
+        const { data: advisorProfileRow } = await supabase
+          .from("profiles")
+          .select("*")
+          .eq("id", advisorProfileId)
+          .maybeSingle();
+
         return {
-          advisor: MOCK_ADVISOR_PROFILE,
+          advisor: (advisorProfileRow as ProfileRow | null) || MOCK_ADVISOR_PROFILE,
           semesters,
           selectedSemester: activeSem,
           counts: {

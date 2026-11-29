@@ -42,7 +42,9 @@ export function AdvisorQueueView({ initialData }: AdvisorQueueViewProps) {
   // Search & Filters
   const [searchQuery, setSearchQuery] = React.useState("");
   const [batchFilter, setBatchFilter] = React.useState("ALL");
-  const [pendingSubStatus, setPendingSubStatus] = React.useState<"ALL" | "PENDING_REVIEW" | "IN_PROGRESS">("ALL");
+  const [pendingSubStatus, setPendingSubStatus] = React.useState<
+    "ALL" | "PENDING_REVIEW" | "IN_PROGRESS" | "REVISIONS_REQUESTED"
+  >("ALL");
 
   // Loading & State
   const [isLoading, setIsLoading] = React.useState(false);
@@ -109,9 +111,11 @@ export function AdvisorQueueView({ initialData }: AdvisorQueueViewProps) {
 
       let matchesSubStatus = true;
       if (pendingSubStatus === "PENDING_REVIEW") {
-        matchesSubStatus = !item.isUnderReview;
+        matchesSubStatus = item.status === "pending_advisor";
       } else if (pendingSubStatus === "IN_PROGRESS") {
-        matchesSubStatus = item.isUnderReview;
+        matchesSubStatus = item.status === "under_review" || item.isUnderReview;
+      } else if (pendingSubStatus === "REVISIONS_REQUESTED") {
+        matchesSubStatus = item.status === "rejected";
       }
 
       return matchesSearch && matchesBatch && matchesSubStatus;
@@ -164,7 +168,10 @@ export function AdvisorQueueView({ initialData }: AdvisorQueueViewProps) {
             <span>Application Center</span>
           </h1>
           <p className="text-sm text-slate-300">
-            Faculty Advisor: <strong className="text-white">{data.advisor.full_name}</strong> • Department of Computer Science & Engineering
+            Faculty Advisor: <strong className="text-white">{data.advisor.full_name}</strong>
+            {data.advisor.department_code
+              ? ` • Department of ${data.advisor.department_code}`
+              : ""}
           </p>
         </div>
 
@@ -322,9 +329,19 @@ export function AdvisorQueueView({ initialData }: AdvisorQueueViewProps) {
               className="w-full bg-[#0b0f19] border border-[#1c263c] text-xs h-9 text-slate-200 rounded-xl px-3 focus:outline-none focus:border-blue-500 cursor-pointer"
             >
               <option value="ALL">All Enrolled Batches</option>
-              <option value="60">Batch 60 (2022 Entry)</option>
-              <option value="61">Batch 61 (2023 Entry)</option>
-              <option value="59">Batch 59 (2021 Entry)</option>
+              {Array.from(
+                new Set(
+                  [...data.pending, ...data.approved, ...data.notApplied]
+                    .map((x) => x.student.batch)
+                    .filter((b): b is string => Boolean(b))
+                )
+              )
+                .sort()
+                .map((b) => (
+                  <option key={b} value={b}>
+                    Batch {b}
+                  </option>
+                ))}
             </select>
           </div>
 
@@ -333,12 +350,17 @@ export function AdvisorQueueView({ initialData }: AdvisorQueueViewProps) {
             <div className="sm:col-span-3 lg:col-span-2">
               <select
                 value={pendingSubStatus}
-                onChange={(e) => setPendingSubStatus(e.target.value as "ALL" | "PENDING_REVIEW" | "IN_PROGRESS")}
+                onChange={(e) =>
+                  setPendingSubStatus(
+                    e.target.value as "ALL" | "PENDING_REVIEW" | "IN_PROGRESS" | "REVISIONS_REQUESTED"
+                  )
+                }
                 className="w-full bg-[#0b0f19] border border-[#1c263c] text-xs h-9 text-slate-200 rounded-xl px-3 focus:outline-none focus:border-blue-500 cursor-pointer"
               >
                 <option value="ALL">All Pending States</option>
                 <option value="PENDING_REVIEW">Pending Review</option>
                 <option value="IN_PROGRESS">In Progress</option>
+                <option value="REVISIONS_REQUESTED">Revisions Requested</option>
               </select>
             </div>
           ) : (
@@ -451,7 +473,12 @@ export function AdvisorQueueView({ initialData }: AdvisorQueueViewProps) {
 
                             {/* Status */}
                             <td className="py-3.5 px-3 text-center">
-                              {item.isUnderReview ? (
+                              {item.status === "rejected" ? (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-rose-950/80 border border-rose-800 text-rose-300">
+                                  <AlertCircle className="h-3 w-3" />
+                                  <span>Revisions Requested</span>
+                                </span>
+                              ) : item.isUnderReview ? (
                                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-sky-950/80 border border-sky-800 text-sky-300">
                                   <RotateCw className="h-3 w-3" />
                                   <span>In Progress</span>
