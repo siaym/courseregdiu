@@ -639,10 +639,23 @@ export function UnifiedCoursesWorkspace({
   const [categoryFilter, setCategoryFilter] = React.useState<string>("all");
   const [specializationFilter, setSpecializationFilter] = React.useState<string>("all");
 
-  // Filter against active pool (batch-configured courses if set, or full curriculum catalog)
+  // Always search across all curriculum subjects when typing a query or applying filters,
+  // while prioritizing batch-configured courses first.
+  const isSearchingOrFiltering =
+    debouncedSearch.trim() !== "" ||
+    categoryFilter !== "all" ||
+    specializationFilter !== "all";
+
   const filteredCourses = React.useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase().replace(/[-\s]+/g, "");
-    return activeCoursePool.filter((course) => {
+    const sourcePool =
+      isSearchingOrFiltering && allCatalogCourses.length > 0
+        ? allCatalogCourses
+        : activeCoursePool;
+
+    const batchIds = new Set(batchConfiguredCourses.map((c) => c.id));
+
+    const matched = sourcePool.filter((course) => {
       const cat = (course as { category?: string }).category || "CORE";
       const spec = (course as { specialization_group?: string | null }).specialization_group || "";
       if (categoryFilter !== "all" && cat !== categoryFilter) return false;
@@ -652,7 +665,25 @@ export function UnifiedCoursesWorkspace({
       const titleNorm = course.title.toLowerCase().replace(/[-\s]+/g, "");
       return codeNorm.includes(q) || titleNorm.includes(q);
     });
-  }, [debouncedSearch, activeCoursePool, categoryFilter, specializationFilter]);
+
+    if (isSearchingOrFiltering && batchIds.size > 0) {
+      return [...matched].sort((a, b) => {
+        const aBatch = batchIds.has(a.id) ? 0 : 1;
+        const bBatch = batchIds.has(b.id) ? 0 : 1;
+        return aBatch - bBatch;
+      });
+    }
+
+    return matched;
+  }, [
+    debouncedSearch,
+    isSearchingOrFiltering,
+    allCatalogCourses,
+    activeCoursePool,
+    batchConfiguredCourses,
+    categoryFilter,
+    specializationFilter,
+  ]);
 
   // Section Step 1 Validation + Auto-load Batch/Semester Courses
   const handleProceedFromSections = async () => {
@@ -1729,6 +1760,11 @@ export function UnifiedCoursesWorkspace({
                 <span>
                   {loadingBatchCourses ? (
                     "Loading batch courses..."
+                  ) : isSearchingOrFiltering ? (
+                    <>
+                      Found <strong>{filteredCourses.length}</strong> matching subject
+                      {filteredCourses.length !== 1 ? "s" : ""} across all curriculum courses ({selectedSemesterName})
+                    </>
                   ) : batchConfiguredCourses.length > 0 && !showFullCatalog ? (
                     <>
                       Showing <strong>{filteredCourses.length}</strong> batch-configured course
