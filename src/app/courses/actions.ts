@@ -428,10 +428,14 @@ export async function submitStudentRegistration(
         };
       }
       // Update existing draft/rejected/pending row back to draft first so items can be replaced under RLS
-      const { error: prepErr } = await (
+      const { data: prepUpdated, error: prepErr } = await (
         supabase.from("registrations") as unknown as {
           update: (r: Record<string, unknown>) => {
-            eq: (c: string, v: string) => Promise<{ error: { message: string } | null }>;
+            eq: (c: string, v: string) => {
+              select: (cols: string) => {
+                maybeSingle: () => Promise<{ data: { id: string } | null; error: { message: string } | null }>;
+              };
+            };
           };
         }
       )
@@ -444,12 +448,16 @@ export async function submitStudentRegistration(
           payment_reference: referenceId,
           updated_at: submittedAt,
         })
-        .eq("id", existingRow.id);
+        .eq("id", existingRow.id)
+        .select("id")
+        .maybeSingle();
 
-      if (prepErr && process.env.NODE_ENV === "production") {
+      if ((prepErr || !prepUpdated) && process.env.NODE_ENV === "production") {
         return {
           success: false,
-          error: `Database error: Failed to prepare registration draft (${prepErr.message}).`,
+          error: prepErr
+            ? `Database error: Failed to prepare registration draft (${prepErr.message}).`
+            : "Database RLS policy blocked updating a returned registration. Please apply migration 20261130000000_allow_student_resubmit_rejected.sql in Supabase.",
         };
       }
     } else {
