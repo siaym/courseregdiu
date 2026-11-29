@@ -134,10 +134,13 @@ export function AdvisorReviewView({ detail }: AdvisorReviewViewProps) {
         setIsApproveOpen(false);
         setIsRejectOpen(false);
         setToastMessage({
-          text: res.message || "Determination recorded.",
+          text: `${res.message || "Determination recorded."} Returning to Application Center...`,
           type: "success",
         });
         router.refresh();
+        setTimeout(() => {
+          router.push("/advisor/queue");
+        }, 700);
       } else {
         setToastMessage({
           text: res.error || "Failed to finalize decision.",
