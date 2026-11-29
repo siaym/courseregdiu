@@ -55,7 +55,7 @@ export default async function CoursesPage() {
   }
 
   const studentBatch = normalizeBatch(profile.batch || "72");
-  const [batchCourseRecords, allCatalogCourses, paymentClearance, dbRegistration] =
+  const [batchCourseRecords, allCatalogCourses, paymentClearance, dbRegistration, dbSections] =
     await Promise.all([
       activeSemesterId ? getBatchSemesterCourses(activeSemesterId, studentBatch) : Promise.resolve([]),
       getAllActiveCatalogCourses(),
@@ -63,6 +63,32 @@ export default async function CoursesPage() {
       activeSemesterId
         ? getStudentRegistrationDetail(profile.id, activeSemesterId, activeSemesterName)
         : Promise.resolve(null),
+      (async () => {
+        if (!activeSemesterId) return [];
+        try {
+          const supabase = await getSupabaseServerClient();
+          const { data } = await supabase
+            .from("sections")
+            .select(
+              "id, course_id, section_name, semester_id, capacity, enrolled_count, room, schedule, instructor_name, created_at"
+            )
+            .eq("semester_id", activeSemesterId);
+          return (data || []) as Array<{
+            id: string;
+            course_id: string;
+            section_name: string;
+            semester_id: string;
+            capacity: number;
+            enrolled_count: number;
+            room: string | null;
+            schedule: import("@/types/database").ScheduleSlot[];
+            instructor_name: string | null;
+            created_at: string;
+          }>;
+        } catch {
+          return [];
+        }
+      })(),
     ]);
 
   const eligibleCourses = batchCourseRecords.map((r) => r.course);
@@ -98,6 +124,7 @@ export default async function CoursesPage() {
         initialActiveRegistration={initialActiveRegistration}
         eligibleCourses={eligibleCourses}
         allCatalogCourses={allCatalogCourses}
+        initialSections={dbSections}
         semesters={semesterOptions}
         activeSemesterId={activeSemesterId}
         studentBatch={studentBatch}

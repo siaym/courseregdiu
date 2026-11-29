@@ -18,7 +18,9 @@ import {
   ShieldCheck,
   Info,
   FlaskConical,
+  Calendar,
 } from "lucide-react";
+import { RoutineGrid } from "@/components/student/routine-grid";
 import {
   MOCK_SECTIONS,
   MOCK_STUDENT_PROFILE,
@@ -72,6 +74,7 @@ interface UnifiedCoursesWorkspaceProps {
   } | null;
   eligibleCourses?: ExtendedCourse[];
   allCatalogCourses?: ExtendedCourse[];
+  initialSections?: ExtendedSection[];
   semesters?: Array<{ id: string; label: string; isActive: boolean }>;
   activeSemesterId?: string;
   studentBatch?: string;
@@ -84,6 +87,7 @@ export function UnifiedCoursesWorkspace({
   initialActiveRegistration,
   eligibleCourses = [],
   allCatalogCourses = [],
+  initialSections = [],
   semesters = [],
   activeSemesterId = "",
   studentBatch = "72",
@@ -482,9 +486,13 @@ export function UnifiedCoursesWorkspace({
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Available sections lookup helper (with dynamic section fallback for DB curriculum courses)
+  const [showRoutinePreview, setShowRoutinePreview] = React.useState(true);
+  // Available sections lookup helper (prioritizing live DB sections)
   const getCourseSections = React.useCallback(
     (courseId: string, courseRef?: ExtendedCourse): ExtendedSection[] => {
+      const dbMatches = initialSections.filter((s) => s.course_id === courseId);
+      if (dbMatches.length > 0) return dbMatches;
+
       const mockMatches = MOCK_SECTIONS.filter((s) => s.course_id === courseId);
       if (mockMatches.length > 0) return mockMatches;
 
@@ -509,7 +517,7 @@ export function UnifiedCoursesWorkspace({
         },
       ];
     },
-    [desiredSection, preferredLabSubgroup, selectedBatch, selectedSemesterId]
+    [desiredSection, initialSections, preferredLabSubgroup, selectedBatch, selectedSemesterId]
   );
 
   // Step 2: Selected Courses Cart
@@ -1586,14 +1594,45 @@ export function UnifiedCoursesWorkspace({
                   • Batch {selectedBatch} • {selectedSemesterName}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setCurrentStep(1)}
-                className="text-xs text-blue-400 hover:text-blue-300 hover:underline font-medium"
-              >
-                Edit Sections
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowRoutinePreview((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                    showRoutinePreview
+                      ? "bg-[#062822] border-[#064e3b] text-emerald-300"
+                      : "bg-[#0b0f19] border-[#1c263c] text-slate-300 hover:text-white"
+                  }`}
+                >
+                  <Calendar className="h-3.5 w-3.5" />
+                  <span>{showRoutinePreview ? "Hide Routine" : "Show Routine"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrentStep(1)}
+                  className="text-xs text-blue-400 hover:text-blue-300 hover:underline font-medium cursor-pointer"
+                >
+                  Edit Sections
+                </button>
+              </div>
             </div>
+
+            {/* Live Weekly Class Routine Preview */}
+            {showRoutinePreview && (
+              <div className="p-4 rounded-xl border border-[#1c263c] bg-[#121827]">
+                <RoutineGrid
+                  compact
+                  items={selectedCourses.map((item) => ({
+                    id: item.course.id,
+                    courseCode: item.course.code,
+                    courseTitle: item.course.title,
+                    sectionName: item.section.section_name,
+                    room: item.section.room,
+                    schedule: Array.isArray(item.section.schedule) ? item.section.schedule : [],
+                  }))}
+                />
+              </div>
+            )}
 
             {/* SINGLE PROMINENT COURSE SEARCH (No department or level dropdowns) */}
             <div className="p-3.5 rounded-xl border border-[#1c263c] bg-[#121827] space-y-2">
