@@ -3,12 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  MOCK_ADVISEE_QUEUE,
-  MOCK_ADVISOR_PROFILE,
-  MOCK_UNAPPLIED_STUDENTS,
-  ACTIVE_MOCK_SEMESTER_LABEL,
-} from "@/lib/mock/data";
-import {
   Users,
   Clock,
   CheckCircle2,
@@ -16,51 +10,52 @@ import {
   Search,
   ArrowRight,
   AlertCircle,
-  RotateCw,
   Calendar,
   History,
+  UserCheck,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import type { AdvisorQueueData } from "@/lib/advisor/queue-service";
+import type { Database } from "@/types/database";
 
-export function AdvisorDashboardView() {
+interface AdvisorDashboardViewProps {
+  profile: Database["public"]["Tables"]["profiles"]["Row"];
+  data: AdvisorQueueData;
+  semesterLabel: string;
+}
+
+export function AdvisorDashboardView({
+  profile,
+  data,
+  semesterLabel,
+}: AdvisorDashboardViewProps) {
   const [searchInput, setSearchInput] = React.useState("");
   const [batchFilter, setBatchFilter] = React.useState("ALL");
 
-  const rawQueue = MOCK_ADVISEE_QUEUE;
-  
-  // Real-time counts computed from actual advisee queue and assignments
-  const pendingApps = React.useMemo(
-    () => rawQueue.filter((a) => a.registration.status === "pending_advisor"),
-    [rawQueue]
+  const inProgressCount = React.useMemo(
+    () => data.pending.filter((item) => item.isUnderReview).length,
+    [data.pending]
   );
-  const inProgressApps = React.useMemo(
-    () => rawQueue.filter((a) => a.registration.status === "pending_advisor" && Boolean(a.isUnderReview)),
-    [rawQueue]
-  );
-  const approvedApps = React.useMemo(
-    () => rawQueue.filter((a) => a.registration.status === "approved"),
-    [rawQueue]
-  );
-  const notAppliedCount = MOCK_UNAPPLIED_STUDENTS.length;
-  const totalAssigned = pendingApps.length + approvedApps.length + notAppliedCount;
 
-  // Filter pending applications requiring review
-  const filteredPriorityApps = React.useMemo(() => {
-    return pendingApps.filter((app) => {
-      const q = searchInput.trim().toLowerCase();
+  const availableBatches = React.useMemo(() => {
+    const set = new Set<string>();
+    data.pending.forEach((p) => {
+      if (p.student.batch) set.add(p.student.batch);
+    });
+    return Array.from(set).sort();
+  }, [data.pending]);
+
+  const filteredPending = React.useMemo(() => {
+    const q = searchInput.trim().toLowerCase();
+    return data.pending.filter((app) => {
       const matchesSearch =
         q === "" ||
         app.student.full_name.toLowerCase().includes(q) ||
         (app.student.diu_id && app.student.diu_id.toLowerCase().includes(q));
 
-      let matchesBatch = true;
-      if (batchFilter !== "ALL") {
-        matchesBatch = app.student.batch === batchFilter;
-      }
-
+      const matchesBatch = batchFilter === "ALL" || app.student.batch === batchFilter;
       return matchesSearch && matchesBatch;
     });
-  }, [pendingApps, searchInput, batchFilter]);
+  }, [data.pending, searchInput, batchFilter]);
 
   return (
     <div className="space-y-6 text-slate-100 max-w-7xl mx-auto py-2">
@@ -68,25 +63,23 @@ export function AdvisorDashboardView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#1c263c] pb-4">
         <div className="space-y-1">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            Welcome, {MOCK_ADVISOR_PROFILE.full_name}
+            Welcome, {profile.full_name}
           </h1>
-          <p className="text-sm text-slate-300">
-            Faculty Academic Advisor • Department of Computer Science & Engineering
+          <p className="text-sm text-[#8e9db2]">
+            Faculty Academic Advisor
+            {profile.department_code ? ` • Department of ${profile.department_code}` : ""}
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-center">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#121827] border border-[#1c263c] text-xs font-mono text-slate-200">
-            <Calendar className="h-4 w-4 text-[#008764]" />
-            <span>Academic Term:</span>
-            <strong className="text-white font-semibold">{ACTIVE_MOCK_SEMESTER_LABEL} (Active)</strong>
-          </div>
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#121827] border border-[#1c263c] text-xs font-mono text-slate-200 self-start sm:self-center">
+          <Calendar className="h-4 w-4 text-[#008764]" />
+          <span>Academic Term:</span>
+          <strong className="text-white font-semibold">{semesterLabel}</strong>
         </div>
       </div>
 
-      {/* 2. Four Actionable Stat Cards linking to Application Center Categories */}
+      {/* 2. Four Actionable Stat Cards linking to Application Center */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Pending Applications */}
         <Link
           href="/advisor/queue"
           className="bg-[#121827] hover:bg-[#151c2d] border border-[#1c263c] border-l-4 border-l-amber-500 rounded-2xl p-5 flex items-center justify-between shadow-sm transition-all group"
@@ -95,19 +88,16 @@ export function AdvisorDashboardView() {
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 group-hover:text-amber-400 transition-colors">
               Pending
             </div>
-            <div className="text-3xl font-bold text-white tracking-tight">
-              {pendingApps.length}
+            <div className="text-3xl font-bold text-white tracking-tight font-mono">
+              {data.counts.pending}
             </div>
-            <div className="text-xs text-amber-400/90 font-medium">
-              Awaiting faculty review
-            </div>
+            <div className="text-xs text-[#8e9db2]">Awaiting Review</div>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center shrink-0">
-            <Clock className="h-6 w-6 text-amber-400" />
+          <div className="h-11 w-11 rounded-xl bg-amber-950/50 border border-amber-800/50 flex items-center justify-center text-amber-400 shrink-0">
+            <Clock className="h-5 w-5" />
           </div>
         </Link>
 
-        {/* Card 2: In Progress Applications */}
         <Link
           href="/advisor/queue"
           className="bg-[#121827] hover:bg-[#151c2d] border border-[#1c263c] border-l-4 border-l-sky-500 rounded-2xl p-5 flex items-center justify-between shadow-sm transition-all group"
@@ -116,19 +106,16 @@ export function AdvisorDashboardView() {
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 group-hover:text-sky-400 transition-colors">
               In Progress
             </div>
-            <div className="text-3xl font-bold text-white tracking-tight">
-              {inProgressApps.length}
+            <div className="text-3xl font-bold text-white tracking-tight font-mono">
+              {inProgressCount}
             </div>
-            <div className="text-xs text-sky-400/90 font-medium">
-              Actively under audit
-            </div>
+            <div className="text-xs text-[#8e9db2]">Under Review</div>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center shrink-0">
-            <RotateCw className="h-6 w-6 text-sky-400" />
+          <div className="h-11 w-11 rounded-xl bg-sky-950/50 border border-sky-800/50 flex items-center justify-center text-sky-400 shrink-0">
+            <FileCheck2 className="h-5 w-5" />
           </div>
         </Link>
 
-        {/* Card 3: Approved Applications */}
         <Link
           href="/advisor/queue"
           className="bg-[#121827] hover:bg-[#151c2d] border border-[#1c263c] border-l-4 border-l-emerald-500 rounded-2xl p-5 flex items-center justify-between shadow-sm transition-all group"
@@ -137,293 +124,206 @@ export function AdvisorDashboardView() {
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 group-hover:text-emerald-400 transition-colors">
               Approved
             </div>
-            <div className="text-3xl font-bold text-white tracking-tight">
-              {approvedApps.length}
+            <div className="text-3xl font-bold text-white tracking-tight font-mono">
+              {data.counts.approved}
             </div>
-            <div className="text-xs text-emerald-400/90 font-medium">
-              Officially finalized
-            </div>
+            <div className="text-xs text-[#8e9db2]">Finalized Slips</div>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center shrink-0">
-            <CheckCircle2 className="h-6 w-6 text-emerald-400" />
+          <div className="h-11 w-11 rounded-xl bg-emerald-950/50 border border-emerald-800/50 flex items-center justify-center text-emerald-400 shrink-0">
+            <CheckCircle2 className="h-5 w-5" />
           </div>
         </Link>
 
-        {/* Card 4: Not Applied */}
         <Link
-          href="/advisor/queue"
-          className="bg-[#121827] hover:bg-[#151c2d] border border-[#1c263c] border-l-4 border-l-slate-600 rounded-2xl p-5 flex items-center justify-between shadow-sm transition-all group"
+          href="/advisor/students"
+          className="bg-[#121827] hover:bg-[#151c2d] border border-[#1c263c] border-l-4 border-l-rose-500 rounded-2xl p-5 flex items-center justify-between shadow-sm transition-all group"
         >
           <div className="space-y-1">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 group-hover:text-slate-200 transition-colors">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 group-hover:text-rose-400 transition-colors">
               Not Applied
             </div>
-            <div className="text-3xl font-bold text-white tracking-tight">
-              {notAppliedCount}
+            <div className="text-3xl font-bold text-white tracking-tight font-mono">
+              {data.counts.notApplied}
             </div>
-            <div className="text-xs text-slate-400 font-medium">
-              Assigned advisees ({totalAssigned} total)
+            <div className="text-xs text-[#8e9db2]">
+              Of {data.counts.totalAssigned} Assigned
             </div>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-slate-800/80 border border-slate-700/60 flex items-center justify-center shrink-0">
-            <AlertCircle className="h-6 w-6 text-slate-300" />
+          <div className="h-11 w-11 rounded-xl bg-rose-950/50 border border-rose-800/50 flex items-center justify-center text-rose-400 shrink-0">
+            <AlertCircle className="h-5 w-5" />
           </div>
         </Link>
       </div>
 
-      {/* 3. Actionable Priority Section: Pending Applications Requiring Action */}
-      <div className="bg-[#121827] border border-[#1c263c] rounded-2xl p-6 space-y-5 shadow-sm">
-        {/* Section Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#172136] border border-[#25324d] flex items-center justify-center shrink-0">
-              <Clock className="h-5 w-5 text-amber-400" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-white tracking-tight">
-                Pending Applications Requiring Action
-              </h2>
-              <p className="text-xs text-slate-300">
-                Course registration requests submitted by your assigned students awaiting departmental determination.
-              </p>
-            </div>
+      {/* 3. Pending Applications Requiring Action */}
+      <div className="bg-[#121827] border border-[#1c263c] rounded-2xl overflow-hidden shadow-sm">
+        <div className="p-4 sm:p-5 border-b border-[#1c263c] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-white">
+              Pending Applications Requiring Action ({filteredPending.length})
+            </h2>
+            <p className="text-xs text-[#8e9db2]">
+              Review submitted advising slips in chronological order
+            </p>
           </div>
 
-          <Button asChild size="sm" variant="outline" className="border-[#1c263c] bg-[#0b0f19] hover:bg-[#151c2d] text-slate-200 text-xs self-start sm:self-center">
-            <Link href="/advisor/queue" className="flex items-center gap-1.5">
-              <FileCheck2 className="h-4 w-4 text-[#008764]" />
-              <span>Open Application Center</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </Button>
-        </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-[#8e9db2] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search name or DIU ID..."
+                className="pl-8 pr-3 py-1.5 rounded-xl bg-[#0b0f19] border border-[#1c263c] text-xs text-white placeholder:text-[#8e9db2] focus:outline-none focus:border-emerald-500 w-52"
+              />
+            </div>
 
-        {/* Filter Bar */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
-          {/* Search Input */}
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Search pending applications by student name or DIU ID..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-xs bg-[#0b0f19] border border-[#1c263c] rounded-xl text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
-            />
-          </div>
+            {availableBatches.length > 0 && (
+              <select
+                value={batchFilter}
+                onChange={(e) => setBatchFilter(e.target.value)}
+                className="px-3 py-1.5 rounded-xl bg-[#0b0f19] border border-[#1c263c] text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                aria-label="Filter by batch"
+              >
+                <option value="ALL">All Batches</option>
+                {availableBatches.map((b) => (
+                  <option key={b} value={b}>
+                    Batch {b}
+                  </option>
+                ))}
+              </select>
+            )}
 
-          {/* Batch Selector */}
-          <div className="w-full sm:w-48">
-            <select
-              value={batchFilter}
-              onChange={(e) => setBatchFilter(e.target.value)}
-              className="w-full bg-[#0b0f19] border border-[#1c263c] text-slate-200 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-blue-500 cursor-pointer"
+            <Link
+              href="/advisor/queue"
+              className="px-3 py-1.5 rounded-xl bg-[#172136] hover:bg-[#1e293b] border border-[#263552] text-xs font-medium text-white transition-colors"
             >
-              <option value="ALL">All Enrolled Batches</option>
-              <option value="60">Batch 60</option>
-              <option value="61">Batch 61</option>
-              <option value="59">Batch 59</option>
-            </select>
+              Open Application Center →
+            </Link>
           </div>
         </div>
 
-        {/* High-density Priority Table */}
-        <div className="overflow-x-auto rounded-xl border border-[#1c263c] bg-[#0b0f19]">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#121827] border-b border-[#1c263c] text-slate-400 font-semibold tracking-wider uppercase text-xs">
-              <tr>
-                <th scope="col" className="py-3 px-4">Student Information</th>
-                <th scope="col" className="py-3 px-3">Batch & Dept</th>
-                <th scope="col" className="py-3 px-3 text-center">CGPA & Credits</th>
-                <th scope="col" className="py-3 px-3 text-center">Section Cohort</th>
-                <th scope="col" className="py-3 px-3 text-center">Proposed Load</th>
-                <th scope="col" className="py-3 px-3 text-center">Status</th>
-                <th scope="col" className="py-3 px-4 text-right">Primary Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#1c263c]">
-              {filteredPriorityApps.map((app) => {
-                const isUnderReview = Boolean(app.isUnderReview);
-                const prevSec = app.registration.previous_section || "69_K";
-                const desiredSec = app.registration.desired_section || "69_D";
-
-                return (
-                  <tr
-                    key={app.registration.id}
-                    className="hover:bg-[#121827]/70 transition-colors"
-                  >
-                    {/* Student Info */}
+        {filteredPending.length === 0 ? (
+          <div className="p-8 text-center space-y-2">
+            <CheckCircle2 className="h-8 w-8 text-emerald-400 mx-auto" />
+            <div className="text-sm font-semibold text-white">
+              {data.pending.length === 0
+                ? "All Pending Applications Reviewed"
+                : "No Matching Applications"}
+            </div>
+            <p className="text-xs text-[#8e9db2]">
+              {data.pending.length === 0
+                ? `You have no pending advising slips for ${semesterLabel}.`
+                : "Try adjusting your search or batch filter."}
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#0b0f19] border-b border-[#1c263c] text-[11px] font-semibold uppercase tracking-wider text-[#8e9db2]">
+                <tr>
+                  <th className="py-3 px-4">Student</th>
+                  <th className="py-3 px-3">Cohort</th>
+                  <th className="py-3 px-3 text-center">Courses / Cr</th>
+                  <th className="py-3 px-3 text-center">Payment</th>
+                  <th className="py-3 px-3">Submitted</th>
+                  <th className="py-3 px-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1c263c]">
+                {filteredPending.slice(0, 10).map((app) => (
+                  <tr key={app.registrationId} className="hover:bg-[#172136]/40 transition-colors">
                     <td className="py-3.5 px-4">
                       <div className="font-semibold text-white text-sm">
                         {app.student.full_name}
                       </div>
-                      <div className="font-mono text-emerald-400 text-xs font-medium">
-                        {app.student.diu_id}
-                      </div>
-                      <div className="text-slate-400 text-xs truncate max-w-[220px]">
-                        {app.student.email}
+                      <div className="font-mono text-emerald-400 text-xs">
+                        {app.student.diu_id || "—"}
                       </div>
                     </td>
-
-                    {/* Batch & Dept */}
                     <td className="py-3.5 px-3">
-                      <div className="font-medium text-slate-200">
-                        {app.student.batch || "60th Batch"}
-                      </div>
-                      <div className="text-xs font-mono text-slate-400">
-                        {app.student.department_code || "CSE"}
-                      </div>
+                      <span className="font-mono text-slate-300">
+                        {app.previousSection} → {app.desiredSection}
+                      </span>
                     </td>
-
-                    {/* CGPA & Passed Credits */}
-                    <td className="py-3.5 px-3 text-center font-mono">
-                      <div className="font-bold text-white text-sm">
-                        {app.student.cgpa?.toFixed(2) || "3.50"}
-                      </div>
-                      <div className="text-xs text-slate-400">
-                        {app.student.completed_credits || 0} Cr Passed
-                      </div>
+                    <td className="py-3.5 px-3 text-center font-mono text-slate-200">
+                      {app.totalCourses} ({app.totalCredits.toFixed(1)} Cr)
                     </td>
-
-                    {/* Section Cohort */}
-                    <td className="py-3.5 px-3 text-center font-mono">
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#121827] border border-[#1c263c]">
-                        <span className="text-slate-300">{prevSec}</span>
-                        <span className="text-slate-500">&rarr;</span>
-                        <strong className="text-emerald-400 font-bold">{desiredSec}</strong>
-                      </div>
-                    </td>
-
-                    {/* Proposed Load */}
-                    <td className="py-3.5 px-3 text-center font-mono">
-                      <div className="font-bold text-white">
-                        {app.totalCourses} Courses
-                      </div>
-                      <div className="text-xs text-emerald-400">
-                        {app.totalCredits.toFixed(1)} Cr
-                      </div>
-                      <div className="text-xs text-slate-400">
-                        {app.generalCourseCount || 3} Gen • {app.retakeCourseCount || 1} Ret
-                      </div>
-                    </td>
-
-                    {/* Status Badge */}
                     <td className="py-3.5 px-3 text-center">
-                      {isUnderReview ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-sky-950/80 border border-sky-800 text-sky-300">
-                          <RotateCw className="h-3 w-3" />
-                          <span>In Progress</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-950/80 border border-amber-800 text-amber-300">
-                          <Clock className="h-3 w-3" />
-                          <span>Pending</span>
-                        </span>
-                      )}
-                    </td>
-
-                    {/* Action Button */}
-                    <td className="py-3.5 px-4 text-right">
-                      <Button
-                        asChild
-                        size="sm"
-                        className="h-8 px-3.5 bg-[#008764] hover:bg-[#007053] text-white text-xs font-semibold rounded-lg shadow-xs"
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                          app.paymentCleared
+                            ? "bg-[#062822] border-[#064e3b] text-[#10b981]"
+                            : "bg-[#2b200b] border-[#78350f] text-[#f59e0b]"
+                        }`}
                       >
-                        <Link href={`/advisor/review/${app.registration.id}`}>
-                          <span>{isUnderReview ? "Continue Review" : "Review Application"}</span>
-                          <ArrowRight className="h-3.5 w-3.5 ml-1 text-white" />
-                        </Link>
-                      </Button>
+                        {app.paymentCleared ? "Cleared" : "Pending"}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-3 text-[#8e9db2] font-mono">{app.formattedDate}</td>
+                    <td className="py-3.5 px-4 text-right">
+                      <Link
+                        href={`/advisor/review/${app.registrationId}`}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#008764] hover:bg-[#007153] text-white text-xs font-semibold transition-colors"
+                      >
+                        <span>Review</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
                     </td>
                   </tr>
-                );
-              })}
-
-              {filteredPriorityApps.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="py-10 text-center text-xs text-slate-400">
-                    <CheckCircle2 className="h-8 w-8 text-emerald-400 mx-auto mb-2 opacity-80" />
-                    <p className="font-semibold text-white text-sm">No Pending Applications Requiring Action</p>
-                    <p className="text-slate-400 mt-1">All submitted applications for this term have been reviewed.</p>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Section Footer */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 text-xs text-slate-400">
-          <div>
-            Showing <strong className="text-white">{filteredPriorityApps.length}</strong> of {pendingApps.length} pending applications
+                ))}
+              </tbody>
+            </table>
           </div>
-          <Link
-            href="/advisor/queue"
-            className="text-emerald-400 hover:text-emerald-300 font-semibold inline-flex items-center gap-1 transition-colors"
-          >
-            <span>View All Three Categories in Application Center</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
+        )}
       </div>
 
       {/* 4. Quick Navigation Modules */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* Module 1: Application Center */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Link
           href="/advisor/queue"
-          className="bg-[#121827] hover:bg-[#151c2d] border border-[#1c263c] rounded-2xl p-5 space-y-2 transition-all group"
+          className="bg-[#121827] hover:bg-[#151d30] border border-[#1c263c] rounded-2xl p-4 flex items-center gap-3.5 transition-colors group"
         >
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-xl bg-[#172136] border border-[#25324d] flex items-center justify-center text-[#008764]">
-              <FileCheck2 className="h-5 w-5" />
-            </div>
-            <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-white transition-colors" />
+          <div className="h-10 w-10 rounded-xl bg-[#172136] flex items-center justify-center text-amber-400 shrink-0">
+            <UserCheck className="h-5 w-5" />
           </div>
-          <h3 className="text-base font-bold text-white group-hover:text-emerald-400 transition-colors">
-            Application Center
-          </h3>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            Manage your full advisee queue partitioned into three categories: Pending, Approved, and Not Applied.
-          </p>
+          <div>
+            <div className="text-sm font-semibold text-white group-hover:text-emerald-400 transition-colors">
+              Application Center
+            </div>
+            <div className="text-xs text-[#8e9db2]">Pending, Approved &amp; Not Applied</div>
+          </div>
         </Link>
 
-        {/* Module 2: My Assigned Students */}
         <Link
           href="/advisor/students"
-          className="bg-[#121827] hover:bg-[#151c2d] border border-[#1c263c] rounded-2xl p-5 space-y-2 transition-all group"
+          className="bg-[#121827] hover:bg-[#151d30] border border-[#1c263c] rounded-2xl p-4 flex items-center gap-3.5 transition-colors group"
         >
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-xl bg-[#172136] border border-[#25324d] flex items-center justify-center text-blue-400">
-              <Users className="h-5 w-5" />
-            </div>
-            <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-white transition-colors" />
+          <div className="h-10 w-10 rounded-xl bg-[#172136] flex items-center justify-center text-sky-400 shrink-0">
+            <Users className="h-5 w-5" />
           </div>
-          <h3 className="text-base font-bold text-white group-hover:text-blue-400 transition-colors">
-            My Assigned Students
-          </h3>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            Inspect all assigned students, completed credits, CGPA standings, and direct communication channels.
-          </p>
+          <div>
+            <div className="text-sm font-semibold text-white group-hover:text-emerald-400 transition-colors">
+              My Assigned Students
+            </div>
+            <div className="text-xs text-[#8e9db2]">Full cohort roster &amp; CSV export</div>
+          </div>
         </Link>
 
-        {/* Module 3: Review History */}
         <Link
           href="/advisor/history"
-          className="bg-[#121827] hover:bg-[#151c2d] border border-[#1c263c] rounded-2xl p-5 space-y-2 transition-all group"
+          className="bg-[#121827] hover:bg-[#151d30] border border-[#1c263c] rounded-2xl p-4 flex items-center gap-3.5 transition-colors group"
         >
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-xl bg-[#172136] border border-[#25324d] flex items-center justify-center text-purple-400">
-              <History className="h-5 w-5" />
-            </div>
-            <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-white transition-colors" />
+          <div className="h-10 w-10 rounded-xl bg-[#172136] flex items-center justify-center text-emerald-400 shrink-0">
+            <History className="h-5 w-5" />
           </div>
-          <h3 className="text-base font-bold text-white group-hover:text-purple-400 transition-colors">
-            Review History
-          </h3>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            Audit permanent records of all signed advising determinations, timestamped actions, and student directives.
-          </p>
+          <div>
+            <div className="text-sm font-semibold text-white group-hover:text-emerald-400 transition-colors">
+              Review History
+            </div>
+            <div className="text-xs text-[#8e9db2]">Signed determinations audit log</div>
+          </div>
         </Link>
       </div>
     </div>

@@ -11,7 +11,6 @@ import {
   AlertCircle,
   CheckCircle2,
   RefreshCw,
-  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,7 +34,6 @@ export function EmailSignInForm({ redirectTo }: EmailSignInFormProps) {
   const [otpEmail, setOtpEmail] = React.useState("");
   const [otpStep, setOtpStep] = React.useState<"enter_email" | "enter_code">("enter_email");
   const [otpCode, setOtpCode] = React.useState("");
-  const [simulatedCode, setSimulatedCode] = React.useState<string | null>(null);
 
   // Password State
   const [passwordEmail, setPasswordEmail] = React.useState("");
@@ -74,10 +72,7 @@ export function EmailSignInForm({ redirectTo }: EmailSignInFormProps) {
       } else {
         setOtpStep("enter_code");
         setResendTimer(60);
-        if (res.simulatedOtp) {
-          setSimulatedCode(res.simulatedOtp);
-        }
-        setSuccessMessage("A 6-digit verification passcode has been dispatched.");
+        setSuccessMessage("A 6-digit verification passcode has been dispatched to your email.");
       }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "An unexpected error occurred.");
@@ -261,20 +256,10 @@ export function EmailSignInForm({ redirectTo }: EmailSignInFormProps) {
                 </button>
               </div>
 
-              {simulatedCode && (
-                <div className="p-2.5 rounded-xl bg-emerald-950/30 border border-emerald-800/60 text-xs text-emerald-300 flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Dev Passcode: <strong className="font-mono text-white text-sm">{simulatedCode}</strong></span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setOtpCode(simulatedCode)}
-                    className="text-[11px] px-2 py-0.5 rounded bg-emerald-800/80 hover:bg-emerald-700 text-white font-medium cursor-pointer"
-                  >
-                    Auto-Fill
-                  </button>
-                </div>
+              {resendTimer > 0 && (
+                <p className="text-[11px] text-[#8e9db2]">
+                  You can request a new code in {resendTimer}s.
+                </p>
               )}
 
               <div className="space-y-1.5">

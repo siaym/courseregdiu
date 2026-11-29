@@ -1,12 +1,8 @@
 "use client";
 
 import * as React from "react";
-import {
-  MOCK_STUDENT_CART_SECTIONS,
-  type ExtendedSection,
-} from "@/lib/mock/data";
-import { formatScheduleSlot } from "@/lib/mock/helpers";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import Link from "next/link";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,241 +18,229 @@ import {
   Printer,
   MapPin,
   User,
+  BookOpen,
+  ArrowRight,
 } from "lucide-react";
+import type { StudentRegisteredCourseItem } from "@/lib/student/student-data-service";
+import type { RegistrationStatus } from "@/types/database";
 
 const DAYS = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"] as const;
 const TIME_SLOTS = [
-  { start: "08:30", end: "10:00", label: "08:30 - 10:00 AM" },
-  { start: "10:00", end: "11:30", label: "10:00 - 11:30 AM" },
-  { start: "11:30", end: "13:00", label: "11:30 - 01:00 PM" },
-  { start: "13:00", end: "14:30", label: "01:00 - 02:30 PM (Break)" },
-  { start: "14:30", end: "16:00", label: "02:30 - 04:00 PM" },
-  { start: "16:00", end: "17:30", label: "04:00 - 05:30 PM" },
+  { start: "08:30", end: "10:00", label: "08:30 – 10:00 AM" },
+  { start: "10:00", end: "11:30", label: "10:00 – 11:30 AM" },
+  { start: "11:30", end: "13:00", label: "11:30 – 01:00 PM" },
+  { start: "13:00", end: "14:30", label: "01:00 – 02:30 PM" },
+  { start: "14:30", end: "16:00", label: "02:30 – 04:00 PM" },
+  { start: "16:00", end: "17:30", label: "04:00 – 05:30 PM" },
 ];
 
-// Color palette for classes
 const COURSE_COLORS = [
-  "bg-emerald-100/90 text-emerald-900 border-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-200 dark:border-emerald-800",
-  "bg-blue-100/90 text-blue-900 border-blue-300 dark:bg-blue-950/80 dark:text-blue-200 dark:border-blue-800",
-  "bg-amber-100/90 text-amber-900 border-amber-300 dark:bg-amber-950/80 dark:text-amber-200 dark:border-amber-800",
-  "bg-purple-100/90 text-purple-900 border-purple-300 dark:bg-purple-950/80 dark:text-purple-200 dark:border-purple-800",
-  "bg-rose-100/90 text-rose-900 border-rose-300 dark:bg-rose-950/80 dark:text-rose-200 dark:border-rose-800",
+  "bg-emerald-950/80 text-emerald-200 border-emerald-800/80",
+  "bg-sky-950/80 text-sky-200 border-sky-800/80",
+  "bg-amber-950/80 text-amber-200 border-amber-800/80",
+  "bg-purple-950/80 text-purple-200 border-purple-800/80",
+  "bg-rose-950/80 text-rose-200 border-rose-800/80",
 ];
 
-export function WeeklyScheduleView() {
-  const sections = MOCK_STUDENT_CART_SECTIONS;
-  const [selectedClass, setSelectedClass] = React.useState<ExtendedSection | null>(null);
+interface WeeklyScheduleViewProps {
+  semesterLabel: string;
+  registrationStatus: RegistrationStatus | null;
+  courses: StudentRegisteredCourseItem[];
+}
 
-  // Map each course code to a unique color
+export function WeeklyScheduleView({
+  semesterLabel,
+  registrationStatus,
+  courses,
+}: WeeklyScheduleViewProps) {
+  const [selectedClass, setSelectedClass] = React.useState<StudentRegisteredCourseItem | null>(null);
+
   const colorMap = React.useMemo(() => {
     const map: Record<string, string> = {};
-    let colorIdx = 0;
-    sections.forEach((sec) => {
-      const code = sec.course_code || sec.id;
-      if (!map[code]) {
-        map[code] = COURSE_COLORS[colorIdx % COURSE_COLORS.length];
-        colorIdx++;
+    let idx = 0;
+    courses.forEach((c) => {
+      if (!map[c.courseCode]) {
+        map[c.courseCode] = COURSE_COLORS[idx % COURSE_COLORS.length];
+        idx++;
       }
     });
     return map;
-  }, [sections]);
+  }, [courses]);
 
-  // Find classes for a specific day and time slot
   const getClassesForSlot = (day: string, slotStart: string, slotEnd: string) => {
-    return sections.filter((sec) =>
-      sec.schedule.some((s) => s.day === day && s.start_time <= slotStart && s.end_time >= slotEnd)
+    return courses.filter((c) =>
+      c.schedule.some((s) => s.day === day && s.start_time <= slotStart && s.end_time >= slotEnd)
     );
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-6xl mx-auto py-2 text-slate-100">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[#1c263c]">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <Calendar className="h-7 w-7 text-[#006a4e]" />
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white flex items-center gap-2.5">
+            <Calendar className="h-7 w-7 text-[#008764]" />
             <span>Weekly Class Timetable</span>
           </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-            Visual routine schedule for Spring 2026 semester • Saturday to Thursday • Daffodil Smart City
+          <p className="text-xs sm:text-sm text-[#8e9db2] mt-1">
+            {semesterLabel} • {courses.length} Registered Course{courses.length === 1 ? "" : "s"}
+            {registrationStatus ? ` • Status: ${registrationStatus.replace("_", " ")}` : ""}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => window.print()}
-            className="text-xs"
-          >
-            <Printer className="h-3.5 w-3.5 mr-1" />
-            Print Timetable
-          </Button>
-        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => window.print()}
+          className="border-[#1c263c] bg-[#121827] hover:bg-[#172136] text-slate-200 text-xs self-start sm:self-auto cursor-pointer"
+        >
+          <Printer className="h-3.5 w-3.5 mr-1.5" />
+          Print Timetable
+        </Button>
       </div>
 
-      {/* Timetable Grid Container */}
-      <Card className="border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
-        <CardHeader className="p-4 pb-2 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Clock className="h-4 w-4 text-[#006a4e]" />
-              <CardTitle className="text-sm font-semibold">
-                Class Routine Matrix ({sections.length} Enrolled Sections)
-              </CardTitle>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              <span>Zero schedule collisions detected</span>
-            </div>
+      {courses.length === 0 ? (
+        <Card className="border-[#1c263c] bg-[#121827] p-8 sm:p-10 text-center space-y-4">
+          <div className="mx-auto w-14 h-14 rounded-2xl bg-[#172136] border border-[#263552] flex items-center justify-center">
+            <BookOpen className="h-7 w-7 text-sky-400" />
           </div>
-        </CardHeader>
-
-        <CardContent className="p-0 overflow-x-auto">
-          <div className="min-w-[760px]">
-            {/* Grid Header: Days */}
-            <div className="grid grid-cols-7 border-b border-slate-200 dark:border-slate-800 text-center text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-100/70 dark:bg-slate-800/70">
-              <div className="p-3 border-r border-slate-200 dark:border-slate-800 text-left pl-4 text-muted-foreground">
-                Time Slot
-              </div>
-              {DAYS.map((day) => (
-                <div key={day} className="p-3 border-r last:border-r-0 border-slate-200 dark:border-slate-800">
-                  {day}
-                </div>
-              ))}
-            </div>
-
-            {/* Grid Rows: Time Slots */}
-            {TIME_SLOTS.map((slot) => {
-              const isBreak = slot.start === "13:00";
-
-              return (
-                <div
-                  key={slot.start}
-                  className={`grid grid-cols-7 border-b last:border-b-0 border-slate-200 dark:border-slate-800 min-h-[90px] ${
-                    isBreak ? "bg-slate-50/80 dark:bg-slate-950/40" : ""
-                  }`}
-                >
-                  {/* Slot label */}
-                  <div className="p-3 border-r border-slate-200 dark:border-slate-800 font-mono text-[11px] text-muted-foreground flex items-center">
-                    {slot.label}
-                  </div>
-
-                  {/* Day Cells */}
-                  {DAYS.map((day) => {
-                    const matchedClasses = getClassesForSlot(day, slot.start, slot.end);
-                    const hasClash = matchedClasses.length > 1;
-
-                    return (
-                      <div
-                        key={day}
-                        className={`p-1.5 border-r last:border-r-0 border-slate-200 dark:border-slate-800 flex flex-col gap-1 relative ${
-                          hasClash ? "bg-rose-50 dark:bg-rose-950/30" : ""
-                        }`}
-                      >
-                        {isBreak && matchedClasses.length === 0 && (
-                          <div className="h-full flex items-center justify-center text-[10px] text-slate-400 italic">
-                            Prayer & Lunch Break
-                          </div>
-                        )}
-
-                        {matchedClasses.map((item) => {
-                          const color = colorMap[item.course_code || item.id] || "bg-slate-100";
-
-                          return (
+          <div className="space-y-1 max-w-md mx-auto">
+            <h2 className="text-lg font-bold text-white">No Scheduled Classes Yet</h2>
+            <p className="text-xs text-[#8e9db2] leading-relaxed">
+              Your weekly timetable will automatically populate once you select or submit courses
+              for {semesterLabel}.
+            </p>
+          </div>
+          <div className="pt-1">
+            <Link
+              href="/courses"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#008764] hover:bg-[#007153] text-white text-xs font-semibold transition-colors"
+            >
+              <span>Browse Courses</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </Card>
+      ) : (
+        <Card className="border-[#1c263c] bg-[#121827] overflow-hidden shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs border-collapse min-w-[780px]">
+              <thead>
+                <tr className="bg-[#0b0f19] border-b border-[#1c263c] text-[#8e9db2] uppercase tracking-wider text-[11px]">
+                  <th className="py-3.5 px-3 text-left font-semibold w-40 border-r border-[#1c263c]">
+                    Time Slot
+                  </th>
+                  {DAYS.map((day) => (
+                    <th key={day} className="py-3.5 px-2 text-center font-semibold">
+                      {day}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1c263c]">
+                {TIME_SLOTS.map((slot) => (
+                  <tr key={slot.start} className="hover:bg-[#172136]/20 transition-colors">
+                    <td className="py-3 px-3 font-mono text-[11px] text-slate-300 border-r border-[#1c263c] bg-[#0b0f19]/60 whitespace-nowrap">
+                      {slot.label}
+                    </td>
+                    {DAYS.map((day) => {
+                      const matched = getClassesForSlot(day, slot.start, slot.end);
+                      return (
+                        <td key={day} className="p-1.5 align-top min-w-[115px] h-20">
+                          {matched.map((cls) => (
                             <button
-                              key={item.id}
+                              key={cls.itemId}
                               type="button"
-                              onClick={() => setSelectedClass(item)}
-                              className={`w-full text-left p-2 rounded-lg border text-xs transition-transform hover:scale-[1.02] shadow-2xs ${color}`}
+                              onClick={() => setSelectedClass(cls)}
+                              className={`w-full text-left p-2 rounded-xl border transition-all hover:brightness-110 cursor-pointer mb-1 ${
+                                colorMap[cls.courseCode] || COURSE_COLORS[0]
+                              }`}
                             >
-                              <div className="font-mono font-bold leading-none">
-                                {item.course_code}
+                              <div className="font-mono font-bold text-[11px]">{cls.courseCode}</div>
+                              <div className="text-[11px] font-medium truncate opacity-90">
+                                Sec {cls.sectionName}
                               </div>
-                              <div className="font-semibold text-[11px] truncate mt-0.5">
-                                Sec {item.section_name}
-                              </div>
-                              <div className="text-[10px] opacity-80 mt-1 flex items-center gap-1">
-                                <MapPin className="h-2.5 w-2.5 shrink-0" />
-                                <span className="truncate">{item.room || "Lab/Room"}</span>
-                              </div>
+                              {cls.room && (
+                                <div className="text-[10px] opacity-75 font-mono truncate">
+                                  {cls.room}
+                                </div>
+                              )}
                             </button>
-                          );
-                        })}
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })}
+                          ))}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Course Legend Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-        {sections.map((sec) => (
-          <div
-            key={sec.id}
-            className={`p-3 rounded-lg border text-xs ${colorMap[sec.course_code || sec.id]}`}
-          >
-            <div className="font-mono font-bold">{sec.course_code}</div>
-            <div className="font-medium text-[11px] truncate mt-0.5">{sec.course_title}</div>
-            <div className="text-[10px] mt-1 opacity-80">
-              Sec {sec.section_name} • {sec.instructor_name}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Selected Class Detail Modal */}
-      {selectedClass && (
-        <Dialog open={Boolean(selectedClass)} onClose={() => setSelectedClass(null)} maxWidth="sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <span className="font-mono text-[#006a4e]">{selectedClass.course_code}</span>
-              <span>- Sec {selectedClass.section_name}</span>
-            </DialogTitle>
-            <DialogDescription>
-              {selectedClass.course_title} ({selectedClass.credits} Credits)
-            </DialogDescription>
-          </DialogHeader>
-
-          <DialogContent className="space-y-3 text-xs">
-            <div className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800">
-              <User className="h-4 w-4 text-slate-500" />
-              <div>
-                <span className="text-muted-foreground block text-[10px]">Instructor:</span>
-                <span className="font-semibold text-slate-800 dark:text-slate-200">{selectedClass.instructor_name}</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800">
-              <MapPin className="h-4 w-4 text-slate-500" />
-              <div>
-                <span className="text-muted-foreground block text-[10px]">Assigned Room:</span>
-                <span className="font-semibold text-slate-800 dark:text-slate-200">{selectedClass.room || "DSC Campus"}</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800">
-              <Clock className="h-4 w-4 text-slate-500" />
-              <div>
-                <span className="text-muted-foreground block text-[10px]">Weekly Routine:</span>
-                <span className="font-semibold font-mono text-slate-800 dark:text-slate-200">
-                  {selectedClass.schedule.map(formatScheduleSlot).join(" | ")}
-                </span>
-              </div>
-            </div>
-          </DialogContent>
-
-          <DialogFooter>
-            <Button size="sm" variant="outline" onClick={() => setSelectedClass(null)}>
-              Close
-            </Button>
-          </DialogFooter>
-        </Dialog>
+        </Card>
       )}
+
+      {/* Class Details Dialog */}
+      <Dialog open={Boolean(selectedClass)} onClose={() => setSelectedClass(null)}>
+        <DialogContent className="bg-[#121827] border-[#1c263c] text-slate-100 max-w-md">
+          {selectedClass && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="text-base font-bold text-white flex items-center gap-2">
+                  <span className="font-mono text-emerald-400">{selectedClass.courseCode}</span>
+                  <span>—</span>
+                  <span>{selectedClass.courseTitle}</span>
+                </DialogTitle>
+                <DialogDescription className="text-xs text-[#8e9db2]">
+                  Section {selectedClass.sectionName} • {selectedClass.credits.toFixed(1)} Credits
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-2.5 text-xs pt-2">
+                <div className="flex items-center gap-2 text-slate-300">
+                  <User className="h-4 w-4 text-emerald-400 shrink-0" />
+                  <span>
+                    Instructor:{" "}
+                    <strong className="text-white">
+                      {selectedClass.instructorName || "Department Assigned"}
+                    </strong>
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-slate-300">
+                  <MapPin className="h-4 w-4 text-emerald-400 shrink-0" />
+                  <span>
+                    Room:{" "}
+                    <strong className="text-white font-mono">
+                      {selectedClass.room || "TBA"}
+                    </strong>
+                  </span>
+                </div>
+                <div className="flex items-start gap-2 text-slate-300">
+                  <Clock className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    {selectedClass.schedule.map((s, i) => (
+                      <div key={i} className="font-mono">
+                        {s.day}: {s.start_time} – {s.end_time}
+                        {s.room ? ` (${s.room})` : ""}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <DialogFooter className="pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setSelectedClass(null)}
+                  className="border-[#1c263c] bg-[#172136] text-white hover:bg-[#1e293b] text-xs cursor-pointer"
+                >
+                  Close
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

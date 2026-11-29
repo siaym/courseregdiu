@@ -10,8 +10,12 @@ export default async function AdvisorQueuePage() {
     advisorProfileId: profile.id,
   });
 
+  const semLabel =
+    initialData.selectedSemester.name ||
+    `${initialData.selectedSemester.season.charAt(0).toUpperCase() + initialData.selectedSemester.season.slice(1)} ${initialData.selectedSemester.year}`;
+
   return (
-    <AppShell user={user} profile={profile}>
+    <AppShell user={user} profile={profile} activeSemesterLabel={semLabel}>
       <AdvisorQueueView initialData={initialData} />
     </AppShell>
   );

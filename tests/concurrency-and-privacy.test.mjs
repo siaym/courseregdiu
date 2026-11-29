@@ -12,18 +12,18 @@ import { validateRegistrationStateTransition } from "@/lib/validations/registrat
 const baseUrl = "http://localhost:3000";
 
 // ====================================================================
-// TEST 1: Profile Privacy — Demo Presentation Policy
+// TEST 1: Profile Privacy — Unauthenticated Access Blocked
 // ====================================================================
-test("Privacy Test 1: Profile routes in Demo Mode resolve safely without login interception", async () => {
+test("Privacy Test 1: Unauthenticated profile routes redirect to login without leaking PII", async () => {
   const profileRes = await fetch(`${baseUrl}/student/profile`, {
     redirect: "manual",
   });
 
   const location = profileRes.headers.get("location") || "";
   assert.equal(
-    !location.includes("/login"),
+    location.includes("/login"),
     true,
-    `Profile request must not be intercepted by login page (got: ${location})`
+    `Unauthenticated profile request must redirect to /login (got: ${location})`
   );
 });
 

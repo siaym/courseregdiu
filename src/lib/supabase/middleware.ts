@@ -3,7 +3,6 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "@/types/database";
 
 import { getSupabaseUrl, getSupabasePublishableKey, isSupabaseConfigured } from "./config";
-import { DEMO_MODE } from "@/lib/config/demo";
 
 export async function updateSession(request: NextRequest) {
   // If Supabase OAuth falls back to the Site URL (`/?code=...`), forward to `/auth/callback`
@@ -140,39 +139,7 @@ export async function updateSession(request: NextRequest) {
     }
   }
 
-  // 4. DEMO MODE: Bypasses login page so presentation demo flows seamlessly without authentication barriers
-  if (DEMO_MODE) {
-    // If /login is requested without error param, redirect directly to active workspace
-    if (pathname === "/login") {
-      if (!request.nextUrl.searchParams.has("error")) {
-        const redirectUrl = request.nextUrl.clone();
-        if (devSessionRole === "admin") {
-          redirectUrl.pathname = "/admin/emails";
-        } else if (devSessionRole === "advisor" || devSessionRole === "advisor_personal") {
-          redirectUrl.pathname = "/advisor";
-        } else {
-          redirectUrl.pathname = "/dashboard";
-        }
-        return NextResponse.redirect(redirectUrl);
-      }
-    }
-
-    // Unauthenticated requests automatically receive demo student session cookie and proceed
-    if (isProtectedPath && !isAuthenticated) {
-      const response = NextResponse.next();
-      response.cookies.set("diu_session_role", "student", {
-        path: "/",
-        httpOnly: false,
-        sameSite: "lax",
-      });
-      return response;
-    }
-
-    return response;
-  }
-
-  // Fallback for non-demo mode:
-  // 1. Unauthenticated users cannot access protected routes
+  // 4. Unauthenticated users cannot access protected routes
   if (isProtectedPath && !isAuthenticated) {
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = "/login";

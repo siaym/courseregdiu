@@ -8,6 +8,7 @@ import type { UserRole } from "@/types/database";
 
 export interface AppShellProps {
   children: React.ReactNode;
+  activeSemesterLabel?: string;
   user?: {
     email?: string | null;
     user_metadata?: {
@@ -20,10 +21,16 @@ export interface AppShellProps {
     role?: UserRole;
     diu_id?: string | null;
     department_code?: string | null;
+    avatar_url?: string | null;
   } | null;
 }
 
-export function AppShell({ children, profile }: AppShellProps) {
+export function AppShell({
+  children,
+  user,
+  profile,
+  activeSemesterLabel = "Spring 2027",
+}: AppShellProps) {
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
 
   return (
@@ -37,13 +44,16 @@ export function AppShell({ children, profile }: AppShellProps) {
 
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-60 flex flex-col min-w-0 relative">
-        {/* Subtle Contour Wave SVG Background (Matches Mockup) */}
+        {/* Subtle Contour Wave SVG Background */}
         <ContourBackground />
 
-        {/* Minimal Header */}
+        {/* Institutional Header */}
         <Header
           onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
           isSidebarOpen={sidebarOpen}
+          activeSemesterLabel={activeSemesterLabel}
+          user={user}
+          profile={profile}
         />
 
         {/* Page Content */}

@@ -142,7 +142,7 @@ export default async function DashboardPage() {
     : null;
 
   return (
-    <AppShell user={user} profile={profile}>
+    <AppShell user={user} profile={profile} activeSemesterLabel={activeSemesterLabel}>
       <StudentHomeView
         profile={profile}
         paymentClearance={paymentClearance}
@@ -150,7 +150,6 @@ export default async function DashboardPage() {
         activeSemesterLabel={activeSemesterLabel}
         registrationWindowLabel={registrationWindowLabel}
         registrationStatus={registrationStatus}
-        isDev={process.env.NODE_ENV !== "production"}
       />
     </AppShell>
   );

@@ -1,5 +1,6 @@
 "use server";
 
+import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -174,6 +175,63 @@ export async function reassignAdviseeSectionAction({
     }
   }
 
+  // 1. Update Supabase registration_items
+  let sectionLabel = newSectionId;
+  try {
+    const supabase = await getSupabaseServerClient();
+
+    const { data: targetSec } = await supabase
+      .from("sections")
+      .select("id, section_name, capacity, enrolled_count")
+      .eq("id", newSectionId)
+      .maybeSingle();
+
+    if (targetSec) {
+      const sec = targetSec as {
+        id: string;
+        section_name: string;
+        capacity: number;
+        enrolled_count: number;
+      };
+      if (sec.enrolled_count >= sec.capacity) {
+        return {
+          success: false,
+          error: `Section ${sec.section_name} is at full capacity (${sec.enrolled_count}/${sec.capacity}).`,
+        };
+      }
+      sectionLabel = sec.section_name;
+
+      const { error: updateErr } = await supabase
+        .from("registration_items")
+        .update({ section_id: newSectionId })
+        .eq("registration_id", registrationId)
+        .eq("section_id", currentSectionId);
+
+      if (updateErr) {
+        return {
+          success: false,
+          error: `Database error: Failed to reassign section (${updateErr.message}).`,
+        };
+      }
+
+      revalidatePath(`/advisor/review/${registrationId}`);
+      revalidatePath("/advisor/queue");
+      return {
+        success: true,
+        message: `Reassigned to Section ${sectionLabel}.`,
+      };
+    }
+  } catch (err: unknown) {
+    if (process.env.NODE_ENV === "production" || isSupabaseConfigured()) {
+      const msg = err instanceof Error ? err.message : "Database write failed";
+      return {
+        success: false,
+        error: `Database error: Failed to reassign section (${msg}).`,
+      };
+    }
+  }
+
+  // Fallback for unit-test mock data when no live DB section row matches
   const newSection = MOCK_SECTIONS.find((s) => s.id === newSectionId);
   if (!newSection) {
     return {
@@ -194,4 +252,65 @@ export async function reassignAdviseeSectionAction({
     success: true,
     message: `Reassigned to Section ${newSection.section_name}.`,
   };
+}
+
+const updateAdvisorConsultationSchema = z.object({
+  phone: z.string().trim().max(25, "Phone number too long").optional().or(z.literal("")),
+  roomNumber: z.string().trim().max(40, "Room number too long").optional().or(z.literal("")),
+  schedule: z.string().trim().max(200, "Schedule description too long").optional().or(z.literal("")),
+});
+
+export async function updateAdvisorConsultationAction(input: {
+  phone?: string;
+  roomNumber?: string;
+  schedule?: string;
+}): Promise<AdvisorActionResult> {
+  const user = await getCurrentUser();
+  const profile = await getCurrentProfile(user);
+
+  if (!user || !profile || !["advisor", "department_head", "admin"].includes(profile.role)) {
+    return { success: false, error: "Unauthorized: Advisor privileges required." };
+  }
+
+  const parsed = updateAdvisorConsultationSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message || "Invalid consultation details.",
+    };
+  }
+
+  try {
+    const supabase = await getSupabaseServerClient();
+    const now = new Date().toISOString();
+
+    await supabase
+      .from("profiles")
+      .update({
+        phone: parsed.data.phone || null,
+        updated_at: now,
+      })
+      .eq("id", profile.id);
+
+    await supabase
+      .from("advisor_profiles")
+      .update({
+        phone: parsed.data.phone || null,
+        room_number: parsed.data.roomNumber || null,
+        schedule: parsed.data.schedule || null,
+        updated_at: now,
+      })
+      .or(`auth_profile_id.eq.${profile.id},id.eq.${profile.id}`);
+
+    revalidatePath("/advisor/profile");
+    return {
+      success: true,
+      message: "Consultation details updated successfully.",
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to update consultation details.",
+    };
+  }
 }

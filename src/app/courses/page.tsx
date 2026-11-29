@@ -1,4 +1,3 @@
-import { cookies } from "next/headers";
 import { AppShell } from "@/components/shell/app-shell";
 import { requireOnboarded } from "@/lib/auth/roles";
 import { UnifiedCoursesWorkspace } from "@/components/student/unified-courses-workspace";
@@ -8,8 +7,8 @@ import {
   normalizeBatch,
 } from "@/lib/curriculum/batch-course-service";
 import { getStudentPaymentClearance } from "@/lib/payment/payment-service";
+import { getStudentRegistrationDetail } from "@/lib/student/student-data-service";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
-import { MOCK_CURRENT_SEMESTER, ACTIVE_MOCK_SEMESTER_LABEL } from "@/lib/mock/data";
 
 export interface StudentSemesterOption {
   id: string;
@@ -20,22 +19,9 @@ export interface StudentSemesterOption {
 export default async function CoursesPage() {
   const { user, profile } = await requireOnboarded("/courses");
 
-  let activeRegistration = null;
-  try {
-    const cookieStore = await cookies();
-    const raw = cookieStore.get("diu_student_active_registration")?.value;
-    if (raw) {
-      activeRegistration = JSON.parse(raw);
-    }
-  } catch {
-    // ignore parse error
-  }
-
-  let activeSemesterId = MOCK_CURRENT_SEMESTER.id;
-  let activeSemesterName = ACTIVE_MOCK_SEMESTER_LABEL;
-  let semesterOptions: StudentSemesterOption[] = [
-    { id: MOCK_CURRENT_SEMESTER.id, label: ACTIVE_MOCK_SEMESTER_LABEL, isActive: true },
-  ];
+  let activeSemesterId = "";
+  let activeSemesterName = "Spring 2027";
+  let semesterOptions: StudentSemesterOption[] = [];
 
   try {
     const supabase = await getSupabaseServerClient();
@@ -65,23 +51,51 @@ export default async function CoursesPage() {
         `${activeSem.season.charAt(0).toUpperCase() + activeSem.season.slice(1)} ${activeSem.year}`;
     }
   } catch {
-    // Fallback to mock semester in local dev/test
+    // Graceful degradation
   }
 
-  // Retrieve batch-configured courses + full curriculum catalog in parallel
   const studentBatch = normalizeBatch(profile.batch || "72");
-  const [batchCourseRecords, allCatalogCourses, paymentClearance] = await Promise.all([
-    getBatchSemesterCourses(activeSemesterId, studentBatch),
-    getAllActiveCatalogCourses(),
-    getStudentPaymentClearance(profile.id, activeSemesterId),
-  ]);
+  const [batchCourseRecords, allCatalogCourses, paymentClearance, dbRegistration] =
+    await Promise.all([
+      activeSemesterId ? getBatchSemesterCourses(activeSemesterId, studentBatch) : Promise.resolve([]),
+      getAllActiveCatalogCourses(),
+      activeSemesterId ? getStudentPaymentClearance(profile.id, activeSemesterId) : Promise.resolve(null),
+      activeSemesterId
+        ? getStudentRegistrationDetail(profile.id, activeSemesterId, activeSemesterName)
+        : Promise.resolve(null),
+    ]);
+
   const eligibleCourses = batchCourseRecords.map((r) => r.course);
 
+  const initialActiveRegistration = dbRegistration
+    ? {
+        id: dbRegistration.id,
+        status: dbRegistration.status,
+        previous_section: dbRegistration.previousSection || "",
+        desired_section: dbRegistration.desiredSection || "",
+        reference_id: dbRegistration.referenceId || "",
+        submitted_at: dbRegistration.submittedAt || "",
+        advisor_notes: dbRegistration.advisorNotes,
+        courses: dbRegistration.courses.map((c) => ({
+          courseId: c.courseId,
+          courseCode: c.courseCode,
+          courseTitle: c.courseTitle,
+          credits: c.credits,
+          sectionId: c.sectionId,
+          sectionName: c.sectionName,
+          courseType: c.courseType,
+        })),
+        totalCredits: dbRegistration.totalCredits,
+        generalCourseCount: dbRegistration.generalCourseCount,
+        retakeCourseCount: dbRegistration.retakeCourseCount,
+      }
+    : null;
+
   return (
-    <AppShell user={user} profile={profile}>
+    <AppShell user={user} profile={profile} activeSemesterLabel={activeSemesterName}>
       <UnifiedCoursesWorkspace
         initialProfile={profile}
-        initialActiveRegistration={activeRegistration}
+        initialActiveRegistration={initialActiveRegistration}
         eligibleCourses={eligibleCourses}
         allCatalogCourses={allCatalogCourses}
         semesters={semesterOptions}

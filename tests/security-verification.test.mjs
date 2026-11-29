@@ -10,21 +10,15 @@ import { validateRegistrationStateTransition } from "../src/lib/validations/regi
 const baseUrl = "http://localhost:3000";
 
 // ====================================================================
-// TEST 1: Presentation Demo Mode — Login Page Bypassed
+// TEST 1: Production Auth Enforcement — No Demo Bypass
 // ====================================================================
-test("Security Test 1: Route Access & Login Page Bypass for Demo", async () => {
-  // 1.1: Verify /login redirects directly to application workspace (no login screen shown)
+test("Security Test 1: Route Access & Login Page Enforcement (No Demo Bypass)", async () => {
+  // 1.1: Verify /login renders login screen directly (HTTP 200) without demo bypass
   const loginRes = await fetch(`${baseUrl}/login`, { redirect: "manual" });
   assert.equal(
-    loginRes.status === 307 || loginRes.status === 308 || loginRes.status === 302,
-    true,
-    "/login must redirect away from login screen"
-  );
-  const loginLocation = loginRes.headers.get("location") || "";
-  assert.equal(
-    loginLocation.includes("/dashboard"),
-    true,
-    `/login must redirect to /dashboard (got: ${loginLocation})`
+    loginRes.status,
+    200,
+    `/login must render institutional login screen with 200 (got: ${loginRes.status})`
   );
 
   // 1.2: Verify root / renders the DIU institutional landing page (HTTP 200)
@@ -35,15 +29,15 @@ test("Security Test 1: Route Access & Login Page Bypass for Demo", async () => {
     `Root / must render landing page with 200 (got: ${rootRes.status})`
   );
 
-  // 1.3: Verify protected paths do not bounce to /login during demo presentation
+  // 1.3: Verify unauthenticated requests to protected paths redirect to /login
   const protectedPaths = ["/dashboard", "/courses", "/schedule", "/student/profile"];
   for (const path of protectedPaths) {
     const res = await fetch(`${baseUrl}${path}`, { redirect: "manual" });
     const location = res.headers.get("location") || "";
     assert.equal(
-      !location.includes("/login"),
+      location.includes("/login"),
       true,
-      `Protected path ${path} must never redirect to /login during demo (got: ${location})`
+      `Protected path ${path} must redirect unauthenticated users to /login (got: ${location})`
     );
   }
 });

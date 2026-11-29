@@ -21,8 +21,16 @@ import {
   Calendar,
   ScrollText,
   Settings,
+  GraduationCap,
 } from "lucide-react";
 import { DiuLogo } from "@/components/brand/diu-logo";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import type { UserRole } from "@/types/database";
 
 export interface SidebarProps {
@@ -42,11 +50,14 @@ export function Sidebar({ role, isOpen, onClose }: SidebarProps) {
   const pathname = usePathname();
   const isAdminRoute = pathname.startsWith("/admin");
   const isAdvisorRoute = pathname.startsWith("/advisor");
+  const [helpOpen, setHelpOpen] = React.useState(false);
 
   const studentLinks: NavItem[] = [
     { title: "Home", href: "/dashboard", icon: Home },
-    { title: "Courses", href: "/courses", icon: BookOpen },
-    { title: "Application", href: "/student/tracking", icon: FileText },
+    { title: "Course Registration", href: "/courses", icon: BookOpen },
+    { title: "Weekly Schedule", href: "/schedule", icon: Calendar },
+    { title: "Application Status", href: "/student/tracking", icon: FileText },
+    { title: "Academic History", href: "/student/history", icon: GraduationCap },
     { title: "Profile", href: "/student/profile", icon: User },
   ];
 
@@ -72,11 +83,19 @@ export function Sidebar({ role, isOpen, onClose }: SidebarProps) {
     { title: "System Settings", href: "/admin/settings", icon: Settings },
   ];
 
-  const links = isAdminRoute || role === "admin"
-    ? adminLinks
-    : isAdvisorRoute
-    ? advisorLinks
-    : studentLinks;
+  const links =
+    isAdminRoute || role === "admin"
+      ? adminLinks
+      : isAdvisorRoute || role === "advisor" || role === "department_head"
+      ? advisorLinks
+      : studentLinks;
+
+  const homeHref =
+    isAdminRoute || role === "admin"
+      ? "/admin"
+      : isAdvisorRoute || role === "advisor" || role === "department_head"
+      ? "/advisor"
+      : "/dashboard";
 
   return (
     <>
@@ -97,12 +116,18 @@ export function Sidebar({ role, isOpen, onClose }: SidebarProps) {
         {/* Top: Logo & Navigation */}
         <div className="space-y-6">
           {/* DIU Brand Logo */}
-          <Link href={isAdminRoute || role === "admin" ? "/admin" : isAdvisorRoute ? "/advisor" : "/dashboard"} className="block" onClick={onClose}>
-            <DiuLogo className="h-9 w-9" />
+          <Link href={homeHref} className="flex items-center gap-3 group" onClick={onClose}>
+            <DiuLogo className="h-9 w-9 shrink-0" />
+            <div className="leading-tight">
+              <div className="text-xs font-bold text-white tracking-tight group-hover:text-emerald-400 transition-colors">
+                DIU Portal
+              </div>
+              <div className="text-[11px] text-[#8e9db2]">Course Registration</div>
+            </div>
           </Link>
 
           {/* Navigation Links */}
-          <nav className="space-y-1.5" aria-label="Portal Navigation">
+          <nav className="space-y-1" aria-label="Portal Navigation">
             {links.map((item) => {
               const Icon = item.icon;
               const isActive =
@@ -118,12 +143,17 @@ export function Sidebar({ role, isOpen, onClose }: SidebarProps) {
                   className={cn(
                     "flex items-center gap-3 px-3.5 py-2.5 text-xs font-medium rounded-xl transition-colors",
                     isActive
-                      ? "bg-[#172136] text-white shadow-xs"
+                      ? "bg-[#172136] text-white shadow-xs border border-[#263552]/70"
                       : "text-[#8e9db2] hover:text-white hover:bg-[#121827]"
                   )}
                 >
-                  <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-white" : "text-[#8e9db2]")} />
-                  <span className="flex-1">{item.title}</span>
+                  <Icon
+                    className={cn(
+                      "h-4 w-4 shrink-0",
+                      isActive ? "text-emerald-400" : "text-[#8e9db2]"
+                    )}
+                  />
+                  <span className="flex-1 truncate">{item.title}</span>
                   {item.badge !== undefined && (
                     <span className="h-5 w-5 rounded-full bg-rose-600 text-white font-bold text-[10px] flex items-center justify-center shrink-0">
                       {item.badge}
@@ -135,19 +165,58 @@ export function Sidebar({ role, isOpen, onClose }: SidebarProps) {
           </nav>
         </div>
 
-        {/* Bottom: Need Help Support Contact */}
+        {/* Bottom: Interactive Support Modal Trigger */}
         <div className="pt-4 border-t border-[#1c263c]/60">
-          <div className="flex items-center gap-3 text-xs text-[#8e9db2]">
-            <Headphones className="h-5 w-5 shrink-0 text-[#8e9db2]" />
+          <button
+            type="button"
+            onClick={() => setHelpOpen(true)}
+            className="w-full flex items-center gap-3 p-2.5 rounded-xl text-left text-xs text-[#8e9db2] hover:text-white hover:bg-[#121827] transition-colors cursor-pointer"
+          >
+            <Headphones className="h-4.5 w-4.5 shrink-0 text-emerald-400" />
             <div className="flex flex-col leading-tight">
               <span className="text-[11px] text-[#8e9db2]">Need help?</span>
               <span className="text-[11px] font-medium text-slate-200">
-                {isAdvisorRoute ? "Contact support" : "Contact your advisor"}
+                {isAdvisorRoute || isAdminRoute ? "Registrar & IT Support" : "Advising & Support"}
               </span>
             </div>
-          </div>
+          </button>
         </div>
       </aside>
+
+      {/* Support Dialog */}
+      <Dialog open={helpOpen} onClose={() => setHelpOpen(false)}>
+        <DialogContent className="bg-[#121827] border-[#1c263c] text-slate-100 max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-white">
+              DIU Registration Support
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#8e9db2]">
+              Official university channels for advising, tuition clearance, and account access.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-xs pt-2">
+            <div className="p-3.5 rounded-xl bg-[#0b0f19] border border-[#1c263c] space-y-1">
+              <div className="font-semibold text-white">Academic Advising</div>
+              <p className="text-[#8e9db2]">
+                For prerequisite waivers, section capacity overrides, or course selection guidance, contact your assigned faculty advisor directly from your Dashboard.
+              </p>
+            </div>
+            <div className="p-3.5 rounded-xl bg-[#0b0f19] border border-[#1c263c] space-y-1">
+              <div className="font-semibold text-white">Accounts & Tuition Clearance</div>
+              <p className="text-[#8e9db2]">
+                Tuition clearance updates are verified by the DIU Accounts Office. Keep your payment receipt ready if your status shows Awaiting Verification.
+              </p>
+            </div>
+            <div className="p-3.5 rounded-xl bg-[#0b0f19] border border-[#1c263c] space-y-1">
+              <div className="font-semibold text-white">IT & Institutional Email Helpdesk</div>
+              <p className="text-[#8e9db2]">
+                Daffodil Smart City, Birulia, Savar, Dhaka-1216 •{" "}
+                <span className="font-mono text-emerald-400">registrar@daffodilvarsity.edu.bd</span>
+              </p>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

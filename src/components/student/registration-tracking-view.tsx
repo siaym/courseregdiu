@@ -2,11 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import {
-  MOCK_ADVISOR_PROFILE,
-  ACTIVE_MOCK_SEMESTER_LABEL,
-  MOCK_ADVISEE_QUEUE,
-} from "@/lib/mock/data";
+import { useRouter } from "next/navigation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,300 +14,402 @@ import {
   User,
   ShieldCheck,
   AlertTriangle,
+  Printer,
+  RotateCcw,
+  BookOpen,
+  ArrowRight,
+  Mail,
 } from "lucide-react";
-import type { RegistrationStatus } from "@/types/database";
-
-export interface SubmittedRegistrationSummary {
-  id: string;
-  status: RegistrationStatus;
-  previous_section?: string;
-  desired_section?: string;
-  reference_id?: string;
-  submitted_at?: string;
-  advisor_notes?: string | null;
-  courses?: Array<{
-    courseId: string;
-    courseCode: string;
-    courseTitle: string;
-    credits: number;
-    sectionId: string;
-    sectionName: string;
-    courseType: "general" | "retake";
-  }>;
-  totalCredits?: number;
-  generalCourseCount?: number;
-  retakeCourseCount?: number;
-}
+import type { Database } from "@/types/database";
+import type {
+  AssignedAdvisorSummary,
+  StudentRegistrationDetail,
+} from "@/lib/student/student-data-service";
+import type { PaymentClearanceRecord } from "@/lib/payment/payment-service";
+import { withdrawStudentRegistrationAction } from "@/app/student/actions";
 
 interface RegistrationTrackingViewProps {
-  initialRegistration?: SubmittedRegistrationSummary | null;
+  profile: Database["public"]["Tables"]["profiles"]["Row"];
+  semesterLabel: string;
+  registration: StudentRegistrationDetail | null;
+  assignedAdvisor: AssignedAdvisorSummary | null;
+  paymentClearance: PaymentClearanceRecord | null;
 }
 
-export function RegistrationTrackingView({ initialRegistration }: RegistrationTrackingViewProps) {
-  // Check if there is an in-memory application for demo student (reg-app-siyam)
-  const siyamApp = MOCK_ADVISEE_QUEUE.find((a) => a.registration.student_id === "student-siyam-01");
+export function RegistrationTrackingView({
+  profile,
+  semesterLabel,
+  registration,
+  assignedAdvisor,
+  paymentClearance,
+}: RegistrationTrackingViewProps) {
+  const router = useRouter();
+  const [isWithdrawing, setIsWithdrawing] = React.useState(false);
+  const [actionError, setActionError] = React.useState<string | null>(null);
 
-  const reg: SubmittedRegistrationSummary = initialRegistration || {
-    id: siyamApp?.registration.id || "REG-2027-SP-7819",
-    status: (siyamApp?.registration.status as RegistrationStatus) || "pending_advisor",
-    previous_section: siyamApp?.registration.previous_section || "69_K",
-    desired_section: siyamApp?.registration.desired_section || "69_D",
-    reference_id: siyamApp?.registration.payment_reference || "REG-2027-SP-7819",
-    submitted_at: siyamApp?.registration.submitted_at || "2027-04-14T15:00:00Z",
-    advisor_notes: siyamApp?.registration.advisor_notes || null,
-    courses: siyamApp?.items.map((it) => ({
-      courseId: it.course.id,
-      courseCode: it.course.code,
-      courseTitle: it.course.title,
-      credits: it.section.credits || it.course.credits,
-      sectionId: it.section.id,
-      sectionName: it.section.section_name,
-      courseType: (it.course_type || "general") as "general" | "retake",
-    })) || [
-      { courseId: "1", courseCode: "CSE221", courseTitle: "Algorithms Design and Analysis", credits: 3.0, sectionId: "1", sectionName: "69_D", courseType: "general" },
-      { courseId: "2", courseCode: "CSE222", courseTitle: "Algorithms Lab", credits: 1.5, sectionId: "2", sectionName: "69_D_L", courseType: "general" },
-      { courseId: "3", courseCode: "CSE225", courseTitle: "Database Management Systems", credits: 3.0, sectionId: "3", sectionName: "69_D", courseType: "general" },
-      { courseId: "4", courseCode: "CSE110", courseTitle: "Structured Programming Language", credits: 3.0, sectionId: "4", sectionName: "69_D", courseType: "retake" },
-    ],
-    totalCredits: siyamApp?.totalCredits || 10.5,
-    generalCourseCount: siyamApp?.generalCourseCount || 3,
-    retakeCourseCount: siyamApp?.retakeCourseCount || 1,
+  const handleWithdrawToDraft = async () => {
+    if (!registration) return;
+    setIsWithdrawing(true);
+    setActionError(null);
+    try {
+      const res = await withdrawStudentRegistrationAction(registration.id);
+      if (!res.success) {
+        setActionError(res.error || "Unable to return application to draft.");
+      } else {
+        router.push("/courses");
+        router.refresh();
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Request failed.");
+    } finally {
+      setIsWithdrawing(false);
+    }
   };
 
-  const isApproved = reg.status === "approved";
-  const isRejected = reg.status === "rejected";
-  const isPending = reg.status === "pending_advisor";
+  if (!registration) {
+    return (
+      <div className="space-y-6 max-w-4xl mx-auto py-2 text-slate-100">
+        <div className="border-b border-[#1c263c] pb-4">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white flex items-center gap-2.5">
+            <FileCheck2 className="h-7 w-7 text-[#008764]" />
+            <span>Registration Application Status</span>
+          </h1>
+          <p className="text-xs sm:text-sm text-[#8e9db2] mt-1">
+            Track your advising submission and advisor review progress for {semesterLabel}.
+          </p>
+        </div>
+
+        <Card className="border-[#1c263c] bg-[#121827] shadow-sm">
+          <CardContent className="p-8 sm:p-10 text-center space-y-4">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-[#172136] border border-[#263552] flex items-center justify-center">
+              <BookOpen className="h-7 w-7 text-sky-400" />
+            </div>
+            <div className="space-y-1.5 max-w-md mx-auto">
+              <h2 className="text-lg font-bold text-white">No Application Submitted Yet</h2>
+              <p className="text-xs text-[#8e9db2] leading-relaxed">
+                You have not submitted a course registration application for{" "}
+                <strong className="text-slate-200">{semesterLabel}</strong>. Head to the Course
+                Registration workspace to select your sections and submit your advising slip.
+              </p>
+            </div>
+            <div className="pt-2">
+              <Link
+                href="/courses"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#008764] hover:bg-[#007153] text-white text-xs font-semibold transition-colors"
+              >
+                <span>Go to Course Registration</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   const steps = [
     {
-      title: "Course Selection & Section Setup",
-      description: `Sections ${reg.previous_section || "69_K"} \u2192 ${reg.desired_section || "69_D"} chosen, prerequisites checked.`,
-      timestamp: "Step 1 • Completed",
-      isDone: true,
-      isCurrent: false,
+      title: "Draft & Selection",
+      description: "Courses and sections chosen by student",
+      completed: true,
+      active: registration.status === "draft",
+      icon: Clock,
     },
     {
-      title: "Advising Request Submitted",
-      description: "Application locked and forwarded to assigned academic advisor.",
-      timestamp: "Step 2 • Completed",
-      isDone: true,
-      isCurrent: false,
+      title: "Submitted to Advisor",
+      description: registration.submittedAt
+        ? `Submitted ${new Date(registration.submittedAt).toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+          })}`
+        : "Awaiting submission",
+      completed: registration.status !== "draft",
+      active: registration.status === "pending_advisor",
+      icon: FileCheck2,
     },
     {
-      title: "Faculty Academic Audit",
-      description: "Faculty review of prerequisites, degree progression, and seat availability.",
-      timestamp: isApproved || isRejected ? "Audit Completed" : "In Progress • Faculty Review",
-      isDone: isApproved,
-      isCurrent: isPending,
-      isFailed: isRejected,
+      title: "Advisor Review",
+      description:
+        registration.status === "rejected"
+          ? "Revisions requested by advisor"
+          : registration.status === "approved"
+          ? "Verified & signed by advisor"
+          : "Pending faculty verification",
+      completed: registration.status === "approved",
+      active: registration.status === "pending_advisor" || registration.status === "rejected",
+      icon: User,
     },
     {
-      title: "Official Term Enrollment",
-      description: "Courses officially registered into university database and ERP.",
-      timestamp: isApproved ? "Officially Enrolled" : isRejected ? "Revisions Required" : "Pending Authorization",
-      isDone: isApproved,
-      isCurrent: false,
+      title: "Officially Enrolled",
+      description: "Finalized in DIU Academic Records",
+      completed: registration.status === "approved",
+      active: registration.status === "approved",
+      icon: ShieldCheck,
     },
   ];
 
   return (
-    <div className="space-y-5 text-slate-100 max-w-5xl mx-auto py-2">
-      {/* Title Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-5 rounded-2xl bg-[#121827] border border-[#1c263c] shadow-sm">
+    <div className="space-y-6 max-w-5xl mx-auto py-2 text-slate-100">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[#1c263c]">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white flex items-center gap-2">
-              <FileCheck2 className="h-6 w-6 text-emerald-400" />
-              Advising Application Status
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white flex items-center gap-2">
+              <FileCheck2 className="h-7 w-7 text-[#008764]" />
+              <span>Application Status</span>
             </h1>
-            <Badge variant="outline" className="border-emerald-800 bg-emerald-950/60 text-emerald-400 text-[10px] uppercase font-mono py-0.5 px-2">
-              {ACTIVE_MOCK_SEMESTER_LABEL}
-            </Badge>
+            <StatusBadge status={registration.status} />
           </div>
-          <p className="text-xs text-[#8e9db2] mt-1">
-            Real-time tracking of your {ACTIVE_MOCK_SEMESTER_LABEL} course registration application through faculty audit.
+          <p className="text-xs sm:text-sm text-[#8e9db2] mt-1">
+            Reference:{" "}
+            <code className="font-mono text-emerald-400 font-semibold">
+              {registration.referenceId}
+            </code>{" "}
+            • {semesterLabel} • Student ID:{" "}
+            <code className="font-mono text-slate-200">{profile.diu_id || "—"}</code>
           </p>
         </div>
 
-        <StatusBadge status={reg.status} className="text-xs py-1 px-3 shrink-0" />
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => window.print()}
+            className="border-[#1c263c] bg-[#121827] hover:bg-[#172136] text-slate-200 text-xs cursor-pointer"
+          >
+            <Printer className="h-3.5 w-3.5 mr-1.5" />
+            Print Advising Slip
+          </Button>
+
+          {(registration.status === "pending_advisor" || registration.status === "rejected") && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isWithdrawing}
+              onClick={handleWithdrawToDraft}
+              className="border-amber-800/60 bg-amber-950/30 hover:bg-amber-950/50 text-amber-200 text-xs cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
+              {isWithdrawing ? "Returning..." : "Edit Courses (Return to Draft)"}
+            </Button>
+          )}
+
+          {registration.status === "draft" && (
+            <Link
+              href="/courses"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#008764] hover:bg-[#007153] text-white text-xs font-semibold transition-colors"
+            >
+              <span>Continue Editing</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          )}
+        </div>
       </div>
 
-      {/* Revision Alert if Rejected */}
-      {isRejected && (
-        <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-800 text-rose-200 text-xs space-y-2">
-          <div className="flex items-center gap-2 font-bold text-rose-300">
-            <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
-            <span>Advising Slip Returned for Academic Revision</span>
-          </div>
-          <p className="text-slate-300 leading-relaxed">
-            Remarks from your advisor: <strong className="text-rose-200">{reg.advisor_notes || "Please adjust course sections or consult during routine office hours."}</strong>
-          </p>
-          <div className="pt-1">
-            <Button asChild size="sm" className="bg-rose-600 hover:bg-rose-500 text-white text-xs h-8">
-              <Link href="/courses">
-                Modify Course Registration &rarr;
-              </Link>
-            </Button>
+      {actionError && (
+        <div className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-800 text-rose-200 text-xs">
+          {actionError}
+        </div>
+      )}
+
+      {/* Advisor Feedback Banner (if rejected or approved with notes) */}
+      {registration.advisorNotes && (
+        <div
+          className={`p-4 rounded-2xl border text-xs flex items-start gap-3 ${
+            registration.status === "rejected"
+              ? "bg-rose-950/30 border-rose-800/80 text-rose-200"
+              : "bg-emerald-950/30 border-emerald-800/80 text-emerald-200"
+          }`}
+        >
+          {registration.status === "rejected" ? (
+            <AlertTriangle className="h-5 w-5 text-rose-400 shrink-0 mt-0.5" />
+          ) : (
+            <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0 mt-0.5" />
+          )}
+          <div className="space-y-1">
+            <div className="font-bold text-white">Advisor Remarks</div>
+            <p className="leading-relaxed">{registration.advisorNotes}</p>
           </div>
         </div>
       )}
 
-      {/* Main Status Stepper Card */}
+      {/* 4-Step Pipeline Timeline */}
       <Card className="border-[#1c263c] bg-[#121827] shadow-sm">
-        <CardHeader className="p-4 pb-3 border-b border-[#1c263c]">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-sm font-bold text-white flex items-center gap-2">
-              <Clock className="h-4 w-4 text-emerald-400" />
-              Application Workflow Progress
-            </CardTitle>
-            <span className="font-mono text-xs text-emerald-400">
-              {reg.reference_id || "REG-2027-SP-7819"}
-            </span>
-          </div>
+        <CardHeader className="pb-3 border-b border-[#1c263c]">
+          <CardTitle className="text-sm font-bold text-white">
+            Advising Approval Pipeline
+          </CardTitle>
           <CardDescription className="text-xs text-[#8e9db2]">
-            Assigned to <strong>{MOCK_ADVISOR_PROFILE.full_name}</strong> • Dept. of Computer Science & Engineering
+            {registration.previousSection && registration.desiredSection
+              ? `Cohort Progression: ${registration.previousSection} → ${registration.desiredSection}`
+              : "Live status of your semester advising workflow"}
           </CardDescription>
         </CardHeader>
-
         <CardContent className="p-5">
-          <div className="space-y-6 relative before:absolute before:left-3.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-[#1c263c]">
-            {steps.map((step, idx) => (
-              <div key={idx} className="relative flex items-start gap-4 pl-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {steps.map((step, idx) => {
+              const Icon = step.icon;
+              return (
                 <div
-                  className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-bold text-xs ${
-                    step.isDone
-                      ? "bg-[#008764] text-white"
-                      : step.isCurrent
-                      ? "bg-amber-500 text-white ring-4 ring-amber-950 animate-pulse"
-                      : (step as { isFailed?: boolean }).isFailed
-                      ? "bg-rose-600 text-white"
-                      : "bg-[#1c263c] text-slate-400"
+                  key={step.title}
+                  className={`p-3.5 rounded-xl border space-y-2 ${
+                    step.completed
+                      ? "bg-[#062822]/50 border-[#064e3b]"
+                      : step.active
+                      ? "bg-[#172136] border-[#263552]"
+                      : "bg-[#0b0f19]/60 border-[#1c263c]"
                   }`}
                 >
-                  {step.isDone ? <CheckCircle2 className="h-4 w-4" /> : idx + 1}
-                </div>
-
-                <div className="flex-1 space-y-1">
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
-                    <h4 className="text-sm font-semibold text-white">
-                      {step.title}
-                    </h4>
-                    <span className="text-[11px] font-mono text-slate-400">
-                      {step.timestamp}
-                    </span>
+                  <div className="flex items-center justify-between">
+                    <div
+                      className={`h-8 w-8 rounded-lg flex items-center justify-center ${
+                        step.completed
+                          ? "bg-[#008764] text-white"
+                          : step.active
+                          ? "bg-sky-950/80 border border-sky-700 text-sky-300"
+                          : "bg-[#121827] border border-[#1c263c] text-[#8e9db2]"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </div>
+                    <span className="text-[11px] font-mono text-[#8e9db2]">0{idx + 1}</span>
                   </div>
-                  <p className="text-xs text-[#8e9db2]">
-                    {step.description}
-                  </p>
+                  <div>
+                    <div className="text-xs font-bold text-white">{step.title}</div>
+                    <div className="text-[11px] text-[#8e9db2] mt-0.5">{step.description}</div>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </CardContent>
       </Card>
 
-      {/* Review Details & Application Summary */}
+      {/* Two-Column Info: Assigned Advisor & Accounts Clearance */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Assigned Faculty Card */}
         <Card className="border-[#1c263c] bg-[#121827] shadow-sm">
-          <CardHeader className="p-4 pb-3">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <User className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Assigned Reviewing Faculty</span>
-            </CardTitle>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-bold text-white">Assigned Faculty Advisor</CardTitle>
           </CardHeader>
-          <CardContent className="p-4 pt-0 space-y-2.5 text-xs text-slate-300">
-            <div className="p-3 bg-[#0b0f19] rounded-xl border border-[#1c263c] space-y-1">
-              <div className="font-bold text-sm text-white">
-                {MOCK_ADVISOR_PROFILE.full_name}
+          <CardContent className="text-xs space-y-2">
+            {assignedAdvisor ? (
+              <>
+                <div className="font-semibold text-white text-sm">{assignedAdvisor.fullName}</div>
+                <div className="text-[#8e9db2]">
+                  {assignedAdvisor.designation || "Faculty Advisor"}
+                  {assignedAdvisor.departmentCode ? ` • Dept. of ${assignedAdvisor.departmentCode}` : ""}
+                </div>
+                <div className="flex items-center gap-2 font-mono text-slate-300 pt-1">
+                  <Mail className="h-3.5 w-3.5 text-emerald-400" />
+                  <a href={`mailto:${assignedAdvisor.email}`} className="hover:underline">
+                    {assignedAdvisor.email}
+                  </a>
+                </div>
+              </>
+            ) : (
+              <div className="text-[#8e9db2]">
+                Advisor assignment is pending departmental configuration.
               </div>
-              <div className="text-[#8e9db2] text-xs">
-                Associate Professor & Faculty Advisor, Dept. of CSE
-              </div>
-              <div className="text-emerald-400 font-mono text-xs">
-                {MOCK_ADVISOR_PROFILE.email}
-              </div>
-            </div>
-
-            <div className="p-3 rounded-xl border border-[#1c263c] bg-[#0b0f19] text-[#8e9db2] space-y-1">
-              <div className="font-semibold text-slate-300 flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5 text-slate-400" />
-                <span>Office Consultation Hours</span>
-              </div>
-              <p className="text-[11px] leading-relaxed">
-                Sun & Tue: 10:00 AM – 12:00 PM • Room 612, AB-04, Daffodil Smart City.
-              </p>
-            </div>
+            )}
           </CardContent>
         </Card>
 
-        {/* Section & Courses Details */}
         <Card className="border-[#1c263c] bg-[#121827] shadow-sm">
-          <CardHeader className="p-4 pb-3">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Submitted Slip ({reg.courses?.length || 0} Courses • {reg.totalCredits?.toFixed(1) || "10.5"} Cr)</span>
-              </CardTitle>
-              <span className="font-mono text-[11px] text-slate-400">
-                {reg.generalCourseCount || 0} Gen • {reg.retakeCourseCount || 0} Retake
-              </span>
-            </div>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-bold text-white">Tuition Accounts Clearance</CardTitle>
           </CardHeader>
-          <CardContent className="p-4 pt-0 space-y-2">
-            {/* Cohort Section pill */}
-            <div className="p-2.5 rounded-lg border border-[#1c263c] bg-[#0b0f19] flex items-center justify-between text-xs font-mono">
-              <span className="text-[#8e9db2]">Assigned Sections:</span>
-              <span>
-                <strong className="text-slate-300">{reg.previous_section || "69_K"}</strong>
-                <span className="text-slate-600 mx-2">&rarr;</span>
-                <strong className="text-emerald-400">{reg.desired_section || "69_D"}</strong>
-              </span>
-            </div>
-
-            {/* Accounts Clearance Voucher */}
-            <div className="p-2.5 rounded-lg border border-[#1c263c] bg-[#0b0f19] flex items-center justify-between text-xs font-mono">
-              <span className="text-[#8e9db2]">Tuition Accounts Clearance:</span>
-              <span className="text-emerald-400 font-bold">{reg.reference_id || "DIU-AC-2027-4561"}</span>
-            </div>
-
-            {/* Courses items */}
-            {reg.courses && reg.courses.map((c, i) => (
-              <div
-                key={i}
-                className="p-2.5 rounded-lg border border-[#1c263c] bg-[#0b0f19] flex items-center justify-between text-xs"
+          <CardContent className="text-xs space-y-2">
+            <div className="flex items-center gap-2">
+              <Badge
+                variant="outline"
+                className={
+                  paymentClearance?.status === "cleared"
+                    ? "border-emerald-700 bg-emerald-950/60 text-emerald-300"
+                    : paymentClearance?.status === "not_cleared"
+                    ? "border-rose-700 bg-rose-950/60 text-rose-300"
+                    : "border-amber-700 bg-amber-950/60 text-amber-300"
+                }
               >
-                <div className="min-w-0 pr-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono font-bold text-emerald-400">
-                      {c.courseCode}
-                    </span>
-                    <span className="text-slate-300 font-mono text-[11px]">
-                      Sec {c.sectionName}
-                    </span>
-                    <span className="text-[10px] text-slate-500 font-mono">
-                      ({c.credits} Cr)
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-[#8e9db2] truncate">
-                    {c.courseTitle}
-                  </div>
-                </div>
-
-                {c.courseType === "retake" ? (
-                  <Badge variant="outline" className="text-[10px] font-mono border-amber-800 bg-amber-950/60 text-amber-300 shrink-0">
-                    Retake
-                  </Badge>
-                ) : (
-                  <Badge variant="outline" className="text-[10px] font-mono border-blue-800 bg-blue-950/60 text-blue-300 shrink-0">
-                    General
-                  </Badge>
-                )}
-              </div>
-            ))}
+                {paymentClearance?.status === "cleared"
+                  ? "Cleared"
+                  : paymentClearance?.status === "not_cleared"
+                  ? "Financial Hold"
+                  : "Awaiting Verification"}
+              </Badge>
+              {paymentClearance?.referenceCode && (
+                <span className="font-mono text-slate-300">{paymentClearance.referenceCode}</span>
+              )}
+            </div>
+            <p className="text-[#8e9db2]">
+              {paymentClearance?.notes ||
+                "Verified by DIU Accounts Office prior to final enrollment confirmation."}
+            </p>
           </CardContent>
         </Card>
       </div>
+
+      {/* Submitted Courses Table */}
+      <Card className="border-[#1c263c] bg-[#121827] shadow-sm overflow-hidden">
+        <CardHeader className="pb-3 border-b border-[#1c263c] flex flex-row items-center justify-between">
+          <div>
+            <CardTitle className="text-sm font-bold text-white">
+              Registered Course Offerings ({registration.courses.length})
+            </CardTitle>
+            <CardDescription className="text-xs text-[#8e9db2]">
+              General: {registration.generalCourseCount} • Retake: {registration.retakeCourseCount} •
+              Total Credits:{" "}
+              <strong className="text-emerald-400 font-mono">
+                {registration.totalCredits.toFixed(1)} Cr
+              </strong>
+            </CardDescription>
+          </div>
+        </CardHeader>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#0b0f19] border-b border-[#1c263c] text-[11px] font-semibold uppercase tracking-wider text-[#8e9db2]">
+              <tr>
+                <th className="py-3 px-4">Course</th>
+                <th className="py-3 px-3">Section</th>
+                <th className="py-3 px-3">Type</th>
+                <th className="py-3 px-3 text-right">Credits</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#1c263c]">
+              {registration.courses.map((course) => (
+                <tr key={course.itemId} className="hover:bg-[#172136]/50 transition-colors">
+                  <td className="py-3 px-4">
+                    <div className="font-mono font-bold text-emerald-400">{course.courseCode}</div>
+                    <div className="text-slate-200 font-medium">{course.courseTitle}</div>
+                  </td>
+                  <td className="py-3 px-3">
+                    <span className="font-mono text-xs px-2 py-0.5 rounded bg-[#0b0f19] border border-[#1c263c] text-slate-200">
+                      {course.sectionName}
+                    </span>
+                  </td>
+                  <td className="py-3 px-3">
+                    <Badge
+                      variant="outline"
+                      className={
+                        course.courseType === "retake"
+                          ? "border-amber-700/60 bg-amber-950/40 text-amber-300 text-[11px]"
+                          : "border-[#263552] bg-[#172136] text-slate-200 text-[11px]"
+                      }
+                    >
+                      {course.courseType === "retake" ? "Retake" : "General"}
+                    </Badge>
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono font-semibold text-white">
+                    {course.credits.toFixed(1)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
     </div>
   );
 }

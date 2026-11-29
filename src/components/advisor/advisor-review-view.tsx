@@ -3,16 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  MOCK_ADVISEE_QUEUE,
-  MOCK_SECTIONS,
-  MOCK_COMPLETED_COURSE_CODES,
-  ACTIVE_MOCK_SEMESTER_LABEL,
-} from "@/lib/mock/data";
-import {
-  getPrerequisiteStatus,
-  getCreditLimitByCgpa,
-} from "@/lib/mock/helpers";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
@@ -42,738 +32,536 @@ import {
   finalizeAdvisorReviewAction,
   reassignAdviseeSectionAction,
 } from "@/app/advisor/actions";
+import type { AdvisorReviewDetail } from "@/lib/advisor/review-service";
 
 export interface AdvisorReviewViewProps {
-  registrationId: string;
+  detail: AdvisorReviewDetail;
 }
 
-export function AdvisorReviewView({ registrationId }: AdvisorReviewViewProps) {
+export function AdvisorReviewView({ detail }: AdvisorReviewViewProps) {
   const router = useRouter();
 
-  // Find application in mock queue
-  const initialApp = MOCK_ADVISEE_QUEUE.find((a) => a.registration.id === registrationId);
+  const [items, setItems] = React.useState(detail.items);
+  const [advisorNotes, setAdvisorNotes] = React.useState(
+    detail.registration.advisor_notes || ""
+  );
+  const [currentStatus, setCurrentStatus] = React.useState(detail.registration.status);
 
-  const application = initialApp || MOCK_ADVISEE_QUEUE[0];
-  const [items, setItems] = React.useState(application ? application.items : []);
-  const [advisorNotes, setAdvisorNotes] = React.useState(application?.registration.advisor_notes || "");
-  const [currentStatus, setCurrentStatus] = React.useState(application?.registration.status || "pending_advisor");
-
-  // Queue paging navigation
-  const currentIndex = initialApp
-    ? MOCK_ADVISEE_QUEUE.findIndex((a) => a.registration.id === application.registration.id)
-    : -1;
-  const prevApp = currentIndex > 0 ? MOCK_ADVISEE_QUEUE[currentIndex - 1] : null;
-  const nextApp = currentIndex >= 0 && currentIndex < MOCK_ADVISEE_QUEUE.length - 1 ? MOCK_ADVISEE_QUEUE[currentIndex + 1] : null;
-
-  // Dialog states
   const [isApproveOpen, setIsApproveOpen] = React.useState(false);
   const [isRejectOpen, setIsRejectOpen] = React.useState(false);
   const [isProcessing, setIsProcessing] = React.useState(false);
   const [rejectionReason, setRejectionReason] = React.useState("PREREQUISITE_DEFICIENCY");
-  const [toastMessage, setToastMessage] = React.useState<{ text: string; type: "success" | "destructive" } | null>(null);
+  const [toastMessage, setToastMessage] = React.useState<{
+    text: string;
+    type: "success" | "destructive";
+  } | null>(null);
 
-  // Keyboard navigation (J for Prev, K for Next)
+  // Keyboard navigation ([J] Prev, [K] Next)
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignore if typing in an input or textarea
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
         return;
       }
-      if ((e.key === "j" || e.key === "J") && prevApp) {
-        router.push(`/advisor/review/${prevApp.registration.id}`);
-      } else if ((e.key === "k" || e.key === "K") && nextApp) {
-        router.push(`/advisor/review/${nextApp.registration.id}`);
+      if ((e.key === "j" || e.key === "J") && detail.prevRegistrationId) {
+        router.push(`/advisor/review/${detail.prevRegistrationId}`);
+      } else if ((e.key === "k" || e.key === "K") && detail.nextRegistrationId) {
+        router.push(`/advisor/review/${detail.nextRegistrationId}`);
       }
     };
-
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [prevApp, nextApp, router]);
+  }, [detail.prevRegistrationId, detail.nextRegistrationId, router]);
 
-  if (!initialApp) {
-    return (
-      <div className="flex flex-col items-center justify-center p-12 text-center bg-[#121827] border border-[#1c263c] rounded-2xl max-w-lg mx-auto mt-12">
-        <AlertTriangle className="h-10 w-10 text-amber-400 mb-3" />
-        <h2 className="text-base font-semibold text-white">Application Unassigned or Not Found</h2>
-        <p className="text-xs text-slate-400 mt-1.5 max-w-sm">
-          The requested student registration ({registrationId}) is not assigned to your advising cohort.
-        </p>
-        <Link
-          href="/advisor/queue"
-          className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Return to Application Center</span>
-        </Link>
-      </div>
-    );
-  }
+  const totalCredits = items.reduce((sum, it) => sum + it.course.credits, 0);
+  const isPaymentCleared = detail.paymentClearance.status === "cleared";
 
-  // Section Reassignment handler
-  const handleReassignSection = async (courseId: string, currentSectionId: string, newSectionId: string) => {
-    const newSection = MOCK_SECTIONS.find((s) => s.id === newSectionId);
-    if (!newSection) return;
+  const handleSectionReassign = async (
+    itemId: string,
+    currentSectionId: string,
+    newSectionId: string
+  ) => {
+    if (currentSectionId === newSectionId) return;
+    setToastMessage(null);
 
-    setItems((prev) =>
-      prev.map((it) => (it.section?.id === currentSectionId ? { ...it, section: newSection } : it))
-    );
-
-    // Call server action
-    await reassignAdviseeSectionAction({
-      registrationId: application.registration.id,
+    const res = await reassignAdviseeSectionAction({
+      registrationId: detail.registration.id,
       currentSectionId,
       newSectionId,
     });
 
-    setToastMessage({
-      text: `Reassigned ${newSection.course_code} to Section ${newSection.section_name}.`,
-      type: "success",
-    });
-  };
-
-  // Finalize Approval
-  const handleConfirmApproval = async () => {
-    setIsProcessing(true);
-    try {
-      const res = await finalizeAdvisorReviewAction({
-        registrationId: application.registration.id,
-        action: "approve",
-        notes: advisorNotes,
-      });
-
-      setIsProcessing(false);
-      setIsApproveOpen(false);
-
-      if (res.success) {
-        setCurrentStatus("approved");
-        setToastMessage({
-          text: `Application for ${application.student.full_name} has been approved and finalized.`,
-          type: "success",
-        });
-      } else {
-        setToastMessage({
-          text: res.error || "Failed to finalize application approval.",
-          type: "destructive",
-        });
-      }
-    } catch {
-      setIsProcessing(false);
-      setIsApproveOpen(false);
-      setCurrentStatus("approved");
+    if (res.success) {
+      setItems((prev) =>
+        prev.map((it) => {
+          if (it.itemId !== itemId) return it;
+          const nextSec = it.availableSections.find((s) => s.id === newSectionId);
+          return nextSec ? { ...it, section: nextSec } : it;
+        })
+      );
       setToastMessage({
-        text: `Application for ${application.student.full_name} finalized in session.`,
+        text: res.message || "Section reassigned successfully.",
         type: "success",
       });
+    } else {
+      setToastMessage({
+        text: res.error || "Failed to reassign section.",
+        type: "destructive",
+      });
     }
   };
 
-  // Finalize Rejection / Revision Request
-  const handleConfirmRejection = async () => {
-    if (!advisorNotes.trim()) {
-      alert("Faculty advising remarks are required when returning an application for revisions.");
-      return;
-    }
-
+  const handleConfirmDecision = async (action: "approve" | "reject") => {
     setIsProcessing(true);
+    setToastMessage(null);
+
+    const finalNotes =
+      action === "reject"
+        ? `[${rejectionReason}] ${advisorNotes.trim()}`.trim()
+        : advisorNotes.trim();
+
     try {
       const res = await finalizeAdvisorReviewAction({
-        registrationId: application.registration.id,
-        action: "reject",
-        notes: `[${rejectionReason}] ${advisorNotes}`,
+        registrationId: detail.registration.id,
+        action,
+        notes: finalNotes,
       });
 
-      setIsProcessing(false);
-      setIsRejectOpen(false);
-
       if (res.success) {
-        setCurrentStatus("rejected");
+        setCurrentStatus(action === "approve" ? "approved" : "rejected");
+        setIsApproveOpen(false);
+        setIsRejectOpen(false);
         setToastMessage({
-          text: `Application returned to ${application.student.full_name} for adjustments.`,
+          text: res.message || "Determination recorded.",
           type: "success",
         });
+        router.refresh();
       } else {
         setToastMessage({
-          text: res.error || "Failed to return application.",
+          text: res.error || "Failed to finalize decision.",
           type: "destructive",
         });
       }
-    } catch {
+    } catch (err) {
+      setToastMessage({
+        text: err instanceof Error ? err.message : "Request failed.",
+        type: "destructive",
+      });
+    } finally {
       setIsProcessing(false);
-      setIsRejectOpen(false);
-      setCurrentStatus("rejected");
     }
   };
-
-  const totalCredits = items.reduce((sum, it) => sum + (it.section?.credits || it.course?.credits || 3.0), 0);
-  const creditRules = getCreditLimitByCgpa(application.student.cgpa);
-  const isOverloaded = totalCredits > creditRules.maxCredits;
-
-  const generalCount = items.filter((it) => it.course_type !== "retake").length;
-  const retakeCount = items.filter((it) => it.course_type === "retake").length;
 
   return (
     <div className="space-y-6 text-slate-100 max-w-6xl mx-auto py-2">
-      {/* ========================================================================= */}
-      {/* TOP BAR: Navigation, Paging & Status                                      */}
-      {/* ========================================================================= */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-[#1c263c]">
-        <div className="flex items-center gap-2">
-          <Button asChild variant="ghost" size="sm" className="text-xs text-slate-400 hover:text-white h-8 px-2.5 rounded-lg">
-            <Link href="/advisor/queue">
-              <ArrowLeft className="h-4 w-4 mr-1.5" />
-              <span>Application Center</span>
-            </Link>
-          </Button>
-          <span className="text-slate-600">/</span>
-          <span className="text-xs font-mono text-slate-300">
-            Advisee <strong className="text-emerald-400">{currentIndex + 1} of {MOCK_ADVISEE_QUEUE.length}</strong>
-          </span>
-          <span className="hidden md:inline text-xs text-slate-500 font-mono ml-1">
-            (Shortcuts: [J] Prev • [K] Next)
-          </span>
+      {/* Top Action Bar with Paging */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#1c263c] pb-4">
+        <div className="flex items-center gap-3">
+          <Link
+            href="/advisor/queue"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#121827] hover:bg-[#172136] border border-[#1c263c] text-xs font-medium text-slate-200 transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Application Center</span>
+          </Link>
+          <StatusBadge status={currentStatus} />
+          <span className="text-xs font-mono text-[#8e9db2]">{detail.semester.label}</span>
         </div>
 
-        {/* Paging Actions */}
-        <div className="flex items-center gap-2 self-start sm:self-center">
-          {prevApp && (
-            <Button asChild size="sm" variant="outline" className="border-[#1c263c] text-xs text-slate-300 bg-[#121827] hover:bg-[#1a233a] h-8 px-3 rounded-lg">
-              <Link href={`/advisor/review/${prevApp.registration.id}`}>
-                &larr; Prev
-              </Link>
-            </Button>
-          )}
-          {nextApp && (
-            <Button asChild size="sm" variant="outline" className="border-[#1c263c] text-xs text-slate-300 bg-[#121827] hover:bg-[#1a233a] h-8 px-3 rounded-lg">
-              <Link href={`/advisor/review/${nextApp.registration.id}`}>
-                Next &rarr;
-              </Link>
-            </Button>
-          )}
-          <StatusBadge status={currentStatus} className="text-xs ml-1" />
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!detail.prevRegistrationId}
+            onClick={() =>
+              detail.prevRegistrationId &&
+              router.push(`/advisor/review/${detail.prevRegistrationId}`)
+            }
+            className="border-[#1c263c] bg-[#121827] hover:bg-[#172136] text-slate-200 text-xs cursor-pointer"
+          >
+            ← Prev [J]
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!detail.nextRegistrationId}
+            onClick={() =>
+              detail.nextRegistrationId &&
+              router.push(`/advisor/review/${detail.nextRegistrationId}`)
+            }
+            className="border-[#1c263c] bg-[#121827] hover:bg-[#172136] text-slate-200 text-xs cursor-pointer"
+          >
+            Next [K] →
+          </Button>
         </div>
       </div>
 
-      {/* Floating feedback alert */}
       {toastMessage && (
         <div
-          className={`flex items-center justify-between p-3.5 rounded-xl border text-xs animate-in fade-in duration-100 ${
+          className={`p-3.5 rounded-xl border text-xs flex items-center gap-2 ${
             toastMessage.type === "success"
-              ? "bg-[#121827] border-emerald-800 text-emerald-300"
-              : "bg-[#121827] border-rose-800 text-rose-300"
+              ? "bg-emerald-950/40 border-emerald-800 text-emerald-200"
+              : "bg-rose-950/40 border-rose-800 text-rose-200"
           }`}
         >
-          <div className="flex items-center gap-2.5">
-            {toastMessage.type === "success" ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
-            ) : (
-              <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
-            )}
-            <span>{toastMessage.text}</span>
-          </div>
-          <div className="flex items-center gap-2.5">
-            {nextApp && (
-              <Link
-                href={`/advisor/review/${nextApp.registration.id}`}
-                className="text-xs font-mono text-emerald-400 hover:underline flex items-center gap-1"
-              >
-                Next Advisee &rarr;
-              </Link>
-            )}
-            <button
-              onClick={() => setToastMessage(null)}
-              className="text-slate-400 hover:text-white text-xs ml-3"
-            >
-              ✕
-            </button>
-          </div>
+          {toastMessage.type === "success" ? (
+            <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+          ) : (
+            <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
+          )}
+          <span>{toastMessage.text}</span>
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* 1. STUDENT INFORMATION                                                    */}
-      {/* ========================================================================= */}
-      <div className="bg-[#121827] border border-[#1c263c] rounded-2xl p-5 sm:p-6 space-y-4 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#1c263c] pb-3">
-          <div className="flex items-center gap-2.5">
-            <User className="h-5 w-5 text-[#008764]" />
-            <h2 className="text-base font-bold text-white tracking-tight">
-              1. Student Information
-            </h2>
-          </div>
-          {/* CGPA display */}
-          <div className="flex items-center gap-2 font-mono text-xs">
-            <span className="text-slate-400">CGPA:</span>
-            <span
-              className={`px-2.5 py-0.5 rounded-lg border font-bold text-xs ${
-                application.isProbation
-                  ? "bg-rose-950/60 border-rose-800 text-rose-300"
-                  : "bg-[#0b0f19] border-[#1c263c] text-white"
-              }`}
-            >
-              {application.student.cgpa ? application.student.cgpa.toFixed(2) : "N/A"}{" "}
-              <span className="text-[11px] text-slate-500 font-normal">/ 4.00</span>
-            </span>
-            {application.isProbation && (
-              <span className="px-2 py-0.5 rounded bg-rose-950 border border-rose-800 text-rose-400 text-[10px] uppercase font-bold">
-                Probation
-              </span>
-            )}
-          </div>
+      {/* 1. Student Information */}
+      <div className="bg-[#121827] border border-[#1c263c] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+          <User className="h-4 w-4 text-emerald-400" />
+          <span>1. Student Information</span>
         </div>
 
-        {/* Primary Identity & Contact Details */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
-          {/* Primary ID & Name (7 cols) */}
-          <div className="lg:col-span-7 space-y-2">
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Prominent Student ID (Primary Identifier) */}
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-[#0b0f19] border border-emerald-800/80 text-emerald-400 font-mono text-base sm:text-lg font-bold shadow-xs">
-                <span className="text-[10px] uppercase tracking-wider text-slate-400 font-sans font-semibold">ID</span>
-                <span>{application.student.diu_id}</span>
-              </div>
-              <h3 className="text-lg font-bold text-white tracking-tight">
-                {application.student.full_name}
-              </h3>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="font-mono text-sm font-bold px-3 py-1 rounded-lg bg-[#062822] border border-[#064e3b] text-emerald-400">
+                {detail.student.diu_id || "ID Pending"}
+              </span>
+              <h1 className="text-xl sm:text-2xl font-bold text-white">
+                {detail.student.full_name}
+              </h1>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-medium">
-              <span>Department of {application.student.department_code}</span>
-              <span className="text-slate-600">•</span>
+            <div className="text-xs text-[#8e9db2] flex items-center gap-2 flex-wrap">
+              <span>
+                {detail.student.department_code
+                  ? `Department of ${detail.student.department_code}`
+                  : "DIU Scholar"}
+              </span>
+              {detail.student.batch && (
+                <>
+                  <span>•</span>
+                  <span>Batch {detail.student.batch}</span>
+                </>
+              )}
+              <span>•</span>
               <span className="font-mono text-slate-300">
-                {application.student.batch || "Batch"}
+                CGPA: {detail.student.cgpa.toFixed(2)}
+              </span>
+              <span>•</span>
+              <span className="font-mono text-slate-300">
+                Completed: {detail.student.completed_credits} Cr
               </span>
             </div>
           </div>
 
-          {/* Contact Details: Email & Phone (5 cols) */}
-          <div className="lg:col-span-5 space-y-2 p-3.5 rounded-xl bg-[#0b0f19] border border-[#1c263c] text-xs font-mono">
-            {/* Institutional Email */}
-            <div className="flex items-center gap-2 text-slate-200">
-              <Mail className="h-3.5 w-3.5 text-sky-400 shrink-0" />
-              <a
-                href={`mailto:${application.student.email}`}
-                className="hover:text-sky-300 hover:underline truncate"
-                title={application.student.email}
-              >
-                {application.student.email}
+          <div className="flex flex-col gap-1.5 text-xs">
+            <div className="flex items-center gap-2 font-mono text-slate-200">
+              <Mail className="h-3.5 w-3.5 text-emerald-400" />
+              <a href={`mailto:${detail.student.email}`} className="hover:underline">
+                {detail.student.email}
               </a>
             </div>
-
-            {/* Phone Number */}
-            {application.student.phone && (
-              <div className="flex items-center gap-2 text-slate-200">
-                <Phone className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                <a
-                  href={`tel:${application.student.phone}`}
-                  className="hover:text-emerald-300 hover:underline"
-                >
-                  {application.student.phone}
-                </a>
+            {detail.student.phone && (
+              <div className="flex items-center gap-2 font-mono text-slate-300">
+                <Phone className="h-3.5 w-3.5 text-emerald-400" />
+                <span>{detail.student.phone}</span>
               </div>
             )}
-
-            {/* Authorized Alternative Email (if registered) */}
-            {application.student.authorized_alternative_email && (
-              <div className="pt-2 border-t border-[#1c263c] flex items-center gap-1.5 text-[11px] text-emerald-400">
-                <UserCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                <span className="text-slate-400 font-sans">Alt:</span>
-                <span className="truncate">{application.student.authorized_alternative_email}</span>
-                <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-800 text-emerald-300 shrink-0 ml-auto font-sans">
-                  Verified
-                </span>
+            {detail.student.alternativeEmails.length > 0 && (
+              <div className="text-[11px] font-mono text-sky-400">
+                Authorized Alt Email: {detail.student.alternativeEmails.join(", ")}
               </div>
             )}
           </div>
         </div>
-
-        {/* Academic Warning Alerts if probation */}
-        {application.isProbation && (
-          <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-800 text-rose-300 text-xs flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>Academic Probation Warning: CGPA is below 2.00. Term registration load is restricted to 9.0 credits.</span>
-          </div>
-        )}
       </div>
 
-      {/* ========================================================================= */}
-      {/* 2. PAYMENT INFORMATION (Promoted after Student Information)               */}
-      {/* ========================================================================= */}
-      <div className="bg-[#121827] border border-[#1c263c] rounded-2xl p-5 sm:p-6 space-y-4 shadow-sm">
-        <div className="flex items-center justify-between border-b border-[#1c263c] pb-3">
-          <div className="flex items-center gap-2.5">
-            <CreditCard className="h-5 w-5 text-[#008764]" />
-            <h2 className="text-base font-bold text-white tracking-tight">
-              2. Payment Information
-            </h2>
+      {/* 2. Payment Information & 3. Section Information */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="bg-[#121827] border border-[#1c263c] rounded-2xl p-5 space-y-3">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <CreditCard className="h-4 w-4 text-emerald-400" />
+            <span>2. Payment Information</span>
           </div>
-
-          <div className="shrink-0">
-            {application.registration.payment_cleared ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-950/80 border border-emerald-800 text-emerald-300">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Paid</span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-950/80 border border-amber-800 text-amber-300">
-                <Clock className="h-3.5 w-3.5 text-amber-400" />
-                <span>Unpaid</span>
+          <div className="flex items-center justify-between gap-3">
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${
+                isPaymentCleared
+                  ? "bg-[#062822] border-[#064e3b] text-[#10b981]"
+                  : detail.paymentClearance.status === "not_cleared"
+                  ? "bg-[#2e1014] border-[#881337] text-[#fb7185]"
+                  : "bg-[#2b200b] border-[#78350f] text-[#f59e0b]"
+              }`}
+            >
+              {isPaymentCleared
+                ? "Accounts Cleared"
+                : detail.paymentClearance.status === "not_cleared"
+                ? "Financial Hold (Not Cleared)"
+                : "Awaiting Accounts Verification"}
+            </span>
+            {detail.paymentClearance.reference && (
+              <span className="font-mono text-xs text-slate-300">
+                Ref: {detail.paymentClearance.reference}
               </span>
             )}
           </div>
+          {detail.paymentClearance.notes && (
+            <p className="text-xs text-[#8e9db2]">{detail.paymentClearance.notes}</p>
+          )}
         </div>
 
-        <div className="p-4 rounded-xl bg-[#0b0f19] border border-[#1c263c] text-xs space-y-1">
-          <div className="text-slate-300 font-semibold flex items-center gap-2">
-            <span>Payment Status:</span>
-            {application.registration.payment_cleared ? (
-              <span className="text-emerald-400 font-bold">Marked as Paid by Student</span>
-            ) : (
-              <span className="text-amber-400 font-bold">Not Marked as Paid</span>
-            )}
+        <div className="bg-[#121827] border border-[#1c263c] rounded-2xl p-5 space-y-3">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <Layers className="h-4 w-4 text-emerald-400" />
+            <span>3. Section Information</span>
           </div>
-          <p className="text-[#8e9db2] text-[11px] leading-relaxed">
-            {application.registration.payment_cleared
-              ? "The student confirmed that tuition payment for this semester has been completed."
-              : "The student has not yet declared payment completion for this registration application."}
-          </p>
-        </div>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* 3. SECTION INFORMATION                                                    */}
-      {/* ========================================================================= */}
-      <div className="bg-[#121827] border border-[#1c263c] rounded-2xl p-5 sm:p-6 space-y-4 shadow-sm">
-        <div className="flex items-center gap-2.5 border-b border-[#1c263c] pb-3">
-          <Layers className="h-5 w-5 text-[#008764]" />
-          <h2 className="text-base font-bold text-white tracking-tight">
-            3. Section Information
-          </h2>
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-[#0b0f19] border border-[#1c263c]">
-          <div className="space-y-1">
-            <div className="text-xs font-semibold text-slate-300">
-              Assigned Cohort Section Preference:
-            </div>
-            <p className="text-xs text-slate-400">
-              The student attended <strong>{application.registration.previous_section || "69_K"}</strong> in the preceding term and requested transfer to <strong>{application.registration.desired_section || "69_D"}</strong> for {ACTIVE_MOCK_SEMESTER_LABEL}.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3 font-mono text-xs shrink-0">
-            <div className="px-3 py-1.5 rounded-lg bg-[#121827] border border-[#1c263c] text-center">
-              <div className="text-slate-500 text-[10px] uppercase font-semibold">Previous</div>
-              <strong className="text-white text-sm">{application.registration.previous_section || "69_K"}</strong>
-            </div>
-            <span className="text-slate-500 text-lg">&rarr;</span>
-            <div className="px-3 py-1.5 rounded-lg bg-[#121827] border border-emerald-800/80 text-center">
-              <div className="text-emerald-400/80 text-[10px] uppercase font-semibold">Desired</div>
-              <strong className="text-emerald-400 text-sm">{application.registration.desired_section || "69_D"}</strong>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* 4. COURSE SELECTION                                                       */}
-      {/* ========================================================================= */}
-      <div className="bg-[#121827] border border-[#1c263c] rounded-2xl p-5 sm:p-6 space-y-4 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1c263c] pb-3">
-          <div className="flex items-center gap-2.5">
-            <BookOpen className="h-5 w-5 text-[#008764]" />
-            <h2 className="text-base font-bold text-white tracking-tight">
-              4. Course Selection
-            </h2>
-          </div>
-          <div className="text-xs font-mono text-slate-300">
-            Total Load: <strong className="text-white">{items.length} Courses</strong> • <strong className="text-emerald-400">{totalCredits.toFixed(1)} Credits</strong> ({generalCount} General, {retakeCount} Retake)
-          </div>
-        </div>
-
-        {/* Credit Overload Warning if applicable */}
-        {isOverloaded && (
-          <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-800 text-amber-300 text-xs flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
-            <span>
-              Credit Load Alert: Proposed total load ({totalCredits.toFixed(1)} Cr) exceeds standard cap of {creditRules.maxCredits.toFixed(1)} Cr for CGPA {application.student.cgpa?.toFixed(2)}.
+          <div className="flex items-center gap-3 text-sm font-mono">
+            <span className="px-3 py-1 rounded-lg bg-[#0b0f19] border border-[#1c263c] text-slate-300">
+              Previous: {detail.registration.previous_section || "—"}
+            </span>
+            <span className="text-[#8e9db2]">→</span>
+            <span className="px-3 py-1 rounded-lg bg-[#062822] border border-[#064e3b] text-emerald-400 font-bold">
+              Desired: {detail.registration.desired_section || "—"}
             </span>
           </div>
-        )}
-
-        {/* Table of Selected Courses */}
-        <div className="border border-[#1c263c] rounded-xl overflow-hidden bg-[#0b0f19]">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#121827] border-b border-[#1c263c] text-xs font-semibold uppercase tracking-wider text-slate-400">
-                <tr>
-                  <th className="py-3 px-4 font-semibold">Course Code & Title</th>
-                  <th className="py-3 px-3 font-semibold text-center w-16">Credits</th>
-                  <th className="py-3 px-3 font-semibold w-28">Classification</th>
-                  <th className="py-3 px-3 font-semibold w-36">Prerequisites</th>
-                  <th className="py-3 px-4 font-semibold text-right">Assigned Section</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#1c263c]">
-                {items.map((it) => {
-                  const { isEligible, missingCodes } = getPrerequisiteStatus(
-                    it.course.prerequisite_codes,
-                    MOCK_COMPLETED_COURSE_CODES
-                  );
-                  const availableSections = MOCK_SECTIONS.filter((s) => s.course_id === it.course.id);
-                  const isRetake = it.course_type === "retake";
-
-                  return (
-                    <tr key={it.item.id} className="hover:bg-[#121827]/70 transition-colors">
-                      <td className="py-3 px-4">
-                        <div className="font-mono font-bold text-emerald-400 text-xs">
-                          {it.course.code}
-                        </div>
-                        <div className="text-white font-medium text-xs mt-0.5">
-                          {it.course.title}
-                        </div>
-                      </td>
-
-                      <td className="py-3 px-3 text-center font-mono text-slate-200">
-                        {(it.section?.credits || it.course?.credits || 3.0).toFixed(1)}
-                      </td>
-
-                      {/* Course Classification */}
-                      <td className="py-3 px-3">
-                        {isRetake ? (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-amber-950/70 border border-amber-800 text-amber-300">
-                            Retake
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-blue-950/70 border border-blue-800 text-blue-300">
-                            General
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Prerequisites */}
-                      <td className="py-3 px-3">
-                        {isEligible ? (
-                          <span className="inline-flex items-center gap-1 text-xs text-emerald-400 font-mono font-medium">
-                            <Check className="h-3.5 w-3.5" />
-                            <span>Satisfied</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-xs text-rose-400 font-mono font-medium">
-                            <AlertTriangle className="h-3.5 w-3.5" />
-                            <span>Missing: {missingCodes.join(", ")}</span>
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Assigned Section Dropdown */}
-                      <td className="py-3 px-4 text-right">
-                        {availableSections.length > 1 ? (
-                          <select
-                            value={it.section?.id || availableSections[0]?.id || ""}
-                            onChange={(e) => handleReassignSection(it.course.id, it.section?.id || "", e.target.value)}
-                            className="max-w-[240px] ml-auto text-xs font-mono bg-[#121827] border border-[#1c263c] rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-blue-500 cursor-pointer"
-                          >
-                            {availableSections.map((s) => {
-                              const isFull = s.enrolled_count >= s.capacity;
-                              return (
-                                <option key={s.id} value={s.id}>
-                                  Sec {s.section_name} ({s.enrolled_count}/{s.capacity} seats){isFull ? " [FULL]" : ""}
-                                </option>
-                              );
-                            })}
-                          </select>
-                        ) : (
-                          <span className="font-mono text-xs text-slate-300 px-2 py-1 rounded bg-[#121827] border border-[#1c263c]">
-                            Sec {it.section?.section_name || availableSections[0]?.section_name || "A"} (Fixed)
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
+          {detail.registration.submitted_at && (
+            <div className="flex items-center gap-1.5 text-xs text-[#8e9db2] font-mono">
+              <Clock className="h-3.5 w-3.5" />
+              <span>
+                Submitted:{" "}
+                {new Date(detail.registration.submitted_at).toLocaleString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
                 })}
-              </tbody>
-            </table>
-          </div>
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* ========================================================================= */}
-      {/* 5. ADVISOR DECISION                                                       */}
-      {/* ========================================================================= */}
-      <div className="bg-[#121827] border border-[#1c263c] rounded-2xl p-5 sm:p-6 space-y-4 shadow-sm">
-        <div className="flex items-center gap-2.5 border-b border-[#1c263c] pb-3">
-          <FileCheck2 className="h-5 w-5 text-[#008764]" />
-          <h2 className="text-base font-bold text-white tracking-tight">
-            5. Advisor Decision
-          </h2>
+      {/* 4. Course Selection */}
+      <div className="bg-[#121827] border border-[#1c263c] rounded-2xl overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-[#1c263c] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <BookOpen className="h-4 w-4 text-emerald-400" />
+            <span>4. Course Selection ({items.length} Courses)</span>
+          </div>
+          <div className="text-xs font-mono text-white">
+            Total Proposed Load:{" "}
+            <strong className="text-emerald-400">{totalCredits.toFixed(1)} Credits</strong>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#0b0f19] border-b border-[#1c263c] text-[11px] font-semibold uppercase tracking-wider text-[#8e9db2]">
+              <tr>
+                <th className="py-3 px-4">Course</th>
+                <th className="py-3 px-3">Type</th>
+                <th className="py-3 px-3">Prerequisites</th>
+                <th className="py-3 px-3">Assigned Section</th>
+                <th className="py-3 px-4 text-right">Credits</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#1c263c]">
+              {items.map((item) => (
+                <tr key={item.itemId} className="hover:bg-[#172136]/40">
+                  <td className="py-3.5 px-4">
+                    <div className="font-mono font-bold text-emerald-400">
+                      {item.course.code}
+                    </div>
+                    <div className="text-slate-200 font-medium">{item.course.title}</div>
+                  </td>
+                  <td className="py-3.5 px-3">
+                    <span
+                      className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                        item.courseType === "retake"
+                          ? "bg-amber-950/40 border-amber-800 text-amber-300"
+                          : "bg-[#172136] border-[#263552] text-slate-200"
+                      }`}
+                    >
+                      {item.courseType === "retake" ? "Retake" : "General"}
+                    </span>
+                  </td>
+                  <td className="py-3.5 px-3 font-mono text-[#8e9db2]">
+                    {item.course.prerequisite_codes.length > 0
+                      ? item.course.prerequisite_codes.join(", ")
+                      : "None"}
+                  </td>
+                  <td className="py-3.5 px-3">
+                    {item.availableSections.length > 1 && currentStatus === "pending_advisor" ? (
+                      <select
+                        value={item.section.id}
+                        onChange={(e) =>
+                          handleSectionReassign(item.itemId, item.section.id, e.target.value)
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-[#0b0f19] border border-[#263552] text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
+                        aria-label={`Reassign section for ${item.course.code}`}
+                      >
+                        {item.availableSections.map((sec) => (
+                          <option key={sec.id} value={sec.id}>
+                            {sec.section_name} ({sec.enrolled_count}/{sec.capacity} seats)
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="font-mono px-2.5 py-1 rounded bg-[#0b0f19] border border-[#1c263c] text-slate-200">
+                        {item.section.section_name} ({item.section.enrolled_count}/
+                        {item.section.capacity})
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-3.5 px-4 text-right font-mono font-semibold text-white">
+                    {item.course.credits.toFixed(1)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* 5. Advisor Decision */}
+      <div className="bg-[#121827] border border-[#1c263c] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+          <FileCheck2 className="h-4 w-4 text-emerald-400" />
+          <span>5. Advisor Decision</span>
         </div>
 
         <div className="space-y-2">
-          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-            Faculty Advising Remarks / Student Instructions:
+          <label htmlFor="advisor-remarks" className="text-xs font-medium text-slate-300">
+            Faculty Advising Remarks
           </label>
           <textarea
+            id="advisor-remarks"
+            rows={3}
             value={advisorNotes}
             onChange={(e) => setAdvisorNotes(e.target.value)}
-            placeholder="Enter academic feedback, section override rationale, or specific revision directives for this advisee..."
-            rows={3}
-            className="w-full p-3 text-xs bg-[#0b0f19] border border-[#1c263c] rounded-xl text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500 font-mono resize-none leading-relaxed"
+            placeholder="Add advising notes, prerequisite guidance, or section change explanations..."
+            className="w-full rounded-xl bg-[#0b0f19] border border-[#1c263c] p-3 text-xs text-white placeholder:text-[#8e9db2] focus:outline-none focus:border-emerald-500"
           />
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-3 border-t border-[#1c263c]">
-          <div className="text-xs text-slate-400 font-mono">
-            Application Status: <strong className="text-white">{currentStatus}</strong>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+          <div className="text-xs text-[#8e9db2]">
+            {currentStatus === "approved"
+              ? "This application has been officially approved."
+              : currentStatus === "rejected"
+              ? "This application was returned for student revisions."
+              : "Review all course selections and payment clearance before finalizing."}
           </div>
 
           <div className="flex items-center gap-3">
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              disabled={isProcessing || currentStatus === "approved"}
               onClick={() => setIsRejectOpen(true)}
-              className="border-rose-900/60 text-rose-300 hover:bg-rose-950/40 text-xs h-9 px-4 rounded-xl"
+              className="border-rose-800/70 bg-rose-950/30 hover:bg-rose-950/60 text-rose-200 text-xs cursor-pointer"
             >
               Request Revisions
             </Button>
             <Button
               type="button"
-              size="sm"
+              disabled={isProcessing || currentStatus === "approved"}
               onClick={() => setIsApproveOpen(true)}
-              className="bg-[#008764] hover:bg-[#007053] text-white text-xs font-semibold h-9 px-5 rounded-xl shadow-xs"
+              className="bg-[#008764] hover:bg-[#007153] text-white text-xs font-semibold cursor-pointer"
             >
-              Approve Registration
+              <UserCheck className="h-4 w-4 mr-1.5" />
+              Approve &amp; Enroll
             </Button>
           </div>
         </div>
       </div>
 
-      {/* Confirmation Dialog: Approve Registration */}
+      {/* Approve Confirmation Dialog */}
       <Dialog open={isApproveOpen} onClose={() => setIsApproveOpen(false)}>
-        <DialogContent className="border-[#1c263c] bg-[#121827] text-slate-100 max-w-md p-6">
-          <DialogHeader className="border-b border-[#1c263c] pb-3">
-            <DialogTitle className="text-base font-semibold text-white flex items-center gap-2">
-              <CheckCircle2 className="h-5 w-5 text-emerald-400" />
-              <span>Authorize Course Registration</span>
+        <DialogContent className="bg-[#121827] border-[#1c263c] text-slate-100 max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-white">
+              Confirm Registration Approval
             </DialogTitle>
-            <DialogDescription className="text-xs text-slate-400">
-              Confirm official enrollment authorization for {ACTIVE_MOCK_SEMESTER_LABEL}.
+            <DialogDescription className="text-xs text-[#8e9db2]">
+              You are about to officially approve{" "}
+              <strong className="text-white">{detail.student.full_name}</strong> ({totalCredits.toFixed(1)}{" "}
+              Credits) for {detail.semester.label}.
             </DialogDescription>
           </DialogHeader>
-
-          <div className="space-y-3 py-3 text-xs">
-            <div className="p-3.5 bg-[#0b0f19] rounded-xl border border-[#1c263c] space-y-1.5 font-mono text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-400">Student:</span>
-                <strong className="text-white">{application.student.full_name}</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">ID:</span>
-                <strong className="text-emerald-400">{application.student.diu_id}</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Cohort:</span>
-                <strong className="text-white">{application.registration.previous_section || "69_K"} &rarr; {application.registration.desired_section || "69_D"}</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Total Load:</span>
-                <strong className="text-white">{totalCredits.toFixed(1)} Credits ({items.length} Courses)</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Accounts Clearance:</span>
-                <strong className={application.registration.payment_cleared ? "text-emerald-400" : "text-amber-400"}>
-                  {application.registration.payment_cleared ? "Verified" : "Pending Hold"}
-                </strong>
-              </div>
+          {!isPaymentCleared && (
+            <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-800 text-amber-200 text-xs">
+              Note: Tuition clearance is currently{" "}
+              <strong>{detail.paymentClearance.status.replace("_", " ")}</strong>.
             </div>
-
-            {!application.registration.payment_cleared && (
-              <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-800 text-rose-300 text-xs">
-                ⚠️ Caution: This student has an active accounts hold. Finalizing will grant prerequisite and enrollment clearance.
-              </div>
-            )}
-          </div>
-
-          <DialogFooter className="gap-2 sm:gap-0 border-t border-[#1c263c] pt-3">
+          )}
+          <DialogFooter className="gap-2 pt-2">
             <Button
+              type="button"
               variant="outline"
-              size="sm"
               onClick={() => setIsApproveOpen(false)}
-              className="text-xs border-[#1c263c] text-slate-300 hover:bg-[#1a233a] h-9 rounded-xl"
+              className="border-[#1c263c] bg-[#0b0f19] text-slate-300 text-xs cursor-pointer"
             >
               Cancel
             </Button>
             <Button
-              size="sm"
+              type="button"
               disabled={isProcessing}
-              onClick={handleConfirmApproval}
-              className="bg-[#008764] hover:bg-[#007053] text-white text-xs font-semibold h-9 px-4 rounded-xl"
+              onClick={() => handleConfirmDecision("approve")}
+              className="bg-[#008764] hover:bg-[#007153] text-white text-xs cursor-pointer"
             >
-              {isProcessing ? "Authorizing..." : "Authorize & Confirm"}
+              <Check className="h-3.5 w-3.5 mr-1.5" />
+              {isProcessing ? "Approving..." : "Confirm Approval"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Dialog: Request Revisions */}
+      {/* Reject / Revision Dialog */}
       <Dialog open={isRejectOpen} onClose={() => setIsRejectOpen(false)}>
-        <DialogContent className="border-[#1c263c] bg-[#121827] text-slate-100 max-w-md p-6">
-          <DialogHeader className="border-b border-[#1c263c] pb-3">
-            <DialogTitle className="text-base font-semibold text-white flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-rose-400" />
-              <span>Return Application for Revisions</span>
+        <DialogContent className="bg-[#121827] border-[#1c263c] text-slate-100 max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-white">
+              Request Student Revisions
             </DialogTitle>
-            <DialogDescription className="text-xs text-slate-400">
-              The student will receive your revision directives and be required to re-submit.
+            <DialogDescription className="text-xs text-[#8e9db2]">
+              Return this advising slip to {detail.student.full_name} with required corrections.
             </DialogDescription>
           </DialogHeader>
-
-          <div className="space-y-3 py-3 text-xs">
-            <div>
-              <label className="block text-slate-300 mb-1 text-xs font-semibold">
-                Primary Reason for Revision:
-              </label>
+          <div className="space-y-3 text-xs py-2">
+            <div className="space-y-1.5">
+              <label className="text-slate-300 font-medium">Primary Revision Reason</label>
               <select
                 value={rejectionReason}
                 onChange={(e) => setRejectionReason(e.target.value)}
-                className="w-full text-xs font-mono bg-[#0b0f19] border border-[#1c263c] rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-rose-500 cursor-pointer"
+                className="w-full px-3 py-2 rounded-xl bg-[#0b0f19] border border-[#1c263c] text-white text-xs"
               >
-                <option value="PREREQUISITE_DEFICIENCY">Prerequisite Not Met</option>
-                <option value="SECTION_ADJUSTMENT">Section Reassignment Required</option>
-                <option value="SECTION_CAPACITY">Section Capacity Limit Exceeded</option>
-                <option value="CREDIT_OVERLOAD">Exceeds Maximum Permitted Credits</option>
-                <option value="TUITION_HOLD">Accounts Tuition Payment Incomplete</option>
+                <option value="PREREQUISITE_DEFICIENCY">Prerequisite Deficiency</option>
+                <option value="CREDIT_LIMIT_EXCEEDED">Credit Load Limit Exceeded</option>
+                <option value="SECTION_CHANGE_REQUIRED">Section / Routine Adjustment Required</option>
+                <option value="PAYMENT_HOLD">Accounts / Tuition Clearance Hold</option>
+                <option value="OTHER">Other Academic Advising Remark</option>
               </select>
             </div>
-
-            <div>
-              <label className="block text-slate-300 mb-1 text-xs font-semibold">
-                Mandatory Feedback to Student:
-              </label>
-              <textarea
-                value={advisorNotes}
-                onChange={(e) => setAdvisorNotes(e.target.value)}
-                placeholder="Explain the required course/section changes..."
-                rows={3}
-                className="w-full p-3 text-xs bg-[#0b0f19] border border-[#1c263c] rounded-xl text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500 font-mono resize-none leading-relaxed"
-              />
-            </div>
           </div>
-
-          <DialogFooter className="gap-2 sm:gap-0 border-t border-[#1c263c] pt-3">
+          <DialogFooter className="gap-2 pt-2">
             <Button
+              type="button"
               variant="outline"
-              size="sm"
               onClick={() => setIsRejectOpen(false)}
-              className="text-xs border-[#1c263c] text-slate-300 hover:bg-[#1a233a] h-9 rounded-xl"
+              className="border-[#1c263c] bg-[#0b0f19] text-slate-300 text-xs cursor-pointer"
             >
               Cancel
             </Button>
             <Button
-              size="sm"
+              type="button"
               disabled={isProcessing}
-              onClick={handleConfirmRejection}
-              className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold h-9 px-4 rounded-xl"
+              onClick={() => handleConfirmDecision("reject")}
+              className="bg-rose-700 hover:bg-rose-600 text-white text-xs cursor-pointer"
             >
               {isProcessing ? "Returning..." : "Return to Student"}
             </Button>

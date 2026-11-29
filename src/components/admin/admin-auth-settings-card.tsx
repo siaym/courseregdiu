@@ -9,27 +9,23 @@ import {
   CheckCircle2,
   AlertCircle,
   ExternalLink,
-  Laptop,
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { toggleEmailAuthAction, toggleDemoBypassAction } from "@/app/login/actions";
+import { toggleEmailAuthAction } from "@/app/login/actions";
 
 interface AdminAuthSettingsCardProps {
   initialEmailAuthEnabled: boolean;
-  initialDemoBypassEnabled: boolean;
+  initialDemoBypassEnabled?: boolean;
 }
 
 export function AdminAuthSettingsCard({
   initialEmailAuthEnabled,
-  initialDemoBypassEnabled,
 }: AdminAuthSettingsCardProps) {
   const [emailAuthEnabled, setEmailAuthEnabled] = React.useState(initialEmailAuthEnabled);
-  const [demoBypassEnabled, setDemoBypassEnabled] = React.useState(initialDemoBypassEnabled);
 
   const [isUpdatingEmail, setIsUpdatingEmail] = React.useState(false);
-  const [isUpdatingDemo, setIsUpdatingDemo] = React.useState(false);
 
   const [feedback, setFeedback] = React.useState<{ type: "success" | "error"; message: string } | null>(null);
 
@@ -63,36 +59,6 @@ export function AdminAuthSettingsCard({
     }
   };
 
-  const handleToggleDemo = async () => {
-    setIsUpdatingDemo(true);
-    setFeedback(null);
-    try {
-      const targetState = !demoBypassEnabled;
-      const res = await toggleDemoBypassAction(targetState);
-      if (res.success && res.data) {
-        setDemoBypassEnabled(res.data.enabled);
-        setFeedback({
-          type: "success",
-          message: res.data.enabled
-            ? "Faculty presentation demo bypass is now ACTIVE (login screen skipped in dev)."
-            : "Faculty presentation demo bypass is DISABLED (login screen enforced).",
-        });
-      } else {
-        setFeedback({
-          type: "error",
-          message: res.error || "Failed to update demo bypass setting.",
-        });
-      }
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        message: err instanceof Error ? err.message : "Failed to toggle setting.",
-      });
-    } finally {
-      setIsUpdatingDemo(false);
-    }
-  };
-
   return (
     <Card className="border-[#1c263c] bg-[#121827] shadow-md">
       <CardHeader className="p-5 pb-3 border-b border-[#1c263c]">
@@ -107,7 +73,7 @@ export function AdminAuthSettingsCard({
               </CardTitle>
             </div>
             <CardDescription className="text-xs text-[#8e9db2]">
-              Configure institutional sign-in methods, toggle email authentication, and control development presentation modes.
+              Configure institutional sign-in methods and toggle email authentication policies.
             </CardDescription>
           </div>
           <Link
@@ -199,55 +165,35 @@ export function AdminAuthSettingsCard({
             </div>
           </div>
 
-          {/* Setting 2: Faculty Presentation Demo Bypass Toggle */}
+          {/* Setting 2: Institutional Google OAuth Policy */}
           <div className="p-4 rounded-xl bg-[#0e1422] border border-[#1c263c] flex flex-col justify-between space-y-3">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Laptop className="h-4 w-4 text-blue-400" />
+                  <ShieldCheck className="h-4 w-4 text-emerald-400" />
                   <span className="text-xs font-bold text-white">
-                    Faculty Demo Mode Bypass
+                    Google OAuth (@diu.edu.bd)
                   </span>
                 </div>
-                {demoBypassEnabled ? (
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-800 text-amber-300 font-semibold">
-                    BYPASS ACTIVE (DEV)
-                  </span>
-                ) : (
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-950/80 border border-blue-800 text-blue-300 font-medium">
-                    LOGIN ENFORCED
-                  </span>
-                )}
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-800 text-emerald-300 font-semibold">
+                  ALWAYS ENFORCED
+                </span>
               </div>
               <p className="text-xs text-[#8e9db2] leading-relaxed">
-                Skip the login screen in local development for seamless presentations to faculty. Disabling enforces the real login screen.
+                All students and faculty authenticate through verified @diu.edu.bd Google accounts or Registrar-approved personal email exceptions.
               </p>
             </div>
 
             <div className="pt-2 flex items-center justify-between border-t border-[#1c263c]/60">
               <span className="text-[11px] text-slate-400">
-                {demoBypassEnabled
-                  ? "Bypassing login screen for teacher demo"
-                  : "Login screen is shown on /login"}
+                Production fail-closed identity policy active
               </span>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleToggleDemo}
-                disabled={isUpdatingDemo}
-                className="border-[#263552] bg-[#182338] hover:bg-[#1e2c47] text-slate-200 text-xs h-8 cursor-pointer"
+              <Link
+                href="/admin/emails"
+                className="text-xs font-medium text-emerald-400 hover:text-emerald-300 transition-colors"
               >
-                {isUpdatingDemo ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
-                    <span>Updating...</span>
-                  </>
-                ) : demoBypassEnabled ? (
-                  <span>Enforce Login Screen</span>
-                ) : (
-                  <span>Enable Demo Bypass</span>
-                )}
-              </Button>
+                Manage Exceptions →
+              </Link>
             </div>
           </div>
         </div>
