@@ -2,12 +2,13 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Calendar, Plus, CheckCircle2, Archive, AlertCircle, X } from "lucide-react";
+import { Calendar, Plus, CheckCircle2, Archive, AlertCircle, X, FastForward } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   createSemesterAction,
   setActiveSemesterAction,
   archiveSemesterAction,
+  advanceToNextSemesterAction,
 } from "@/app/admin/semesters/actions";
 import type { SemesterRow } from "@/lib/admin/admin-service";
 
@@ -35,6 +36,29 @@ export function SemesterManagementView({
     registrationEndsAt: "",
     isActive: false,
   });
+
+  const [advancing, setAdvancing] = React.useState(false);
+
+  const activeSemester = semesters.find((s) => s.is_active);
+  const nextCycleLabel = React.useMemo(() => {
+    const season = activeSemester?.season || "spring";
+    const year = activeSemester?.year || new Date().getFullYear();
+    if (season === "spring") return `Summer ${year}`;
+    if (season === "summer") return `Fall ${year}`;
+    return `Spring ${year + 1}`;
+  }, [activeSemester]);
+
+  const handleAdvanceTerm = async () => {
+    setError(null);
+    setAdvancing(true);
+    const res = await advanceToNextSemesterAction();
+    setAdvancing(false);
+    if (!res.success) {
+      setError(res.error || "Failed to advance to next term.");
+      return;
+    }
+    router.refresh();
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,10 +111,22 @@ export function SemesterManagementView({
           </p>
         </div>
 
-        <Button type="button" variant="institution" onClick={() => setModalOpen(true)} className="gap-2">
-          <Plus className="h-4 w-4" />
-          <span>Create Semester</span>
-        </Button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={advancing}
+            onClick={handleAdvanceTerm}
+            className="gap-2 border-emerald-700/60 bg-[#062822] hover:bg-[#083830] text-emerald-300 text-xs cursor-pointer"
+          >
+            <FastForward className="h-4 w-4" />
+            <span>{advancing ? "Advancing..." : `Advance to ${nextCycleLabel}`}</span>
+          </Button>
+          <Button type="button" variant="institution" onClick={() => setModalOpen(true)} className="gap-2">
+            <Plus className="h-4 w-4" />
+            <span>Create Semester</span>
+          </Button>
+        </div>
       </div>
 
       {error && (

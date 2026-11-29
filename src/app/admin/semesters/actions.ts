@@ -192,3 +192,129 @@ export async function archiveSemesterAction(
     };
   }
 }
+
+/**
+ * Advances the active semester following DIU's 4-month tri-semester cycle:
+ * Spring (Jan–Apr) -> Summer (May–Aug) -> Fall (Sep–Dec) -> Spring (Year + 1).
+ * Reuses an existing unarchived semester if present, or creates the next one automatically.
+ */
+export async function advanceToNextSemesterAction(): Promise<AdminActionResult<SemesterRow>> {
+  const { user: adminUser, profile: adminProfile } = await requireAdmin();
+
+  try {
+    const supabase = await getSupabaseServerClient();
+    const { data: activeRow } = await supabase
+      .from("semesters")
+      .select("*")
+      .eq("is_active", true)
+      .maybeSingle();
+
+    const current = activeRow as SemesterRow | null;
+    const currentYear = current?.year || new Date().getFullYear();
+    const currentSeason = current?.season || "spring";
+
+    let nextSeason: "spring" | "summer" | "fall";
+    let nextYear = currentYear;
+    if (currentSeason === "spring") {
+      nextSeason = "summer";
+    } else if (currentSeason === "summer") {
+      nextSeason = "fall";
+    } else {
+      nextSeason = "spring";
+      nextYear = currentYear + 1;
+    }
+
+    const seasonLabel = nextSeason.charAt(0).toUpperCase() + nextSeason.slice(1);
+    const nextName = `${seasonLabel} ${nextYear}`;
+    const seasonDigit = nextSeason === "spring" ? "1" : nextSeason === "summer" ? "2" : "3";
+    const nextCode = `${String(nextYear).slice(-2)}${seasonDigit}`;
+
+    // Check if target semester already exists
+    const { data: existingRow } = await supabase
+      .from("semesters")
+      .select("*")
+      .eq("year", nextYear)
+      .eq("season", nextSeason)
+      .maybeSingle();
+
+    // Deactivate all currently active semesters
+    await (
+      supabase.from("semesters") as unknown as {
+        update: (p: { is_active: boolean }) => { eq: (c: string, v: boolean) => Promise<unknown> };
+      }
+    )
+      .update({ is_active: false })
+      .eq("is_active", true);
+
+    let resultSemester: SemesterRow | null = null;
+
+    if (existingRow) {
+      const existing = existingRow as SemesterRow;
+      const { data: updated, error: updErr } = await (
+        supabase.from("semesters") as unknown as {
+          update: (p: { is_active: boolean; is_archived: boolean }) => {
+            eq: (c: string, v: string) => {
+              select: () => { single: () => Promise<{ data: SemesterRow | null; error: { message: string } | null }> };
+            };
+          };
+        }
+      )
+        .update({ is_active: true, is_archived: false })
+        .eq("id", existing.id)
+        .select()
+        .single();
+
+      if (updErr || !updated) {
+        return { success: false, error: updErr?.message || "Failed to activate next semester." };
+      }
+      resultSemester = updated;
+    } else {
+      const { data: created, error: insErr } = await (
+        supabase.from("semesters") as unknown as {
+          insert: (p: Record<string, unknown>) => {
+            select: () => { single: () => Promise<{ data: SemesterRow | null; error: { message: string } | null }> };
+          };
+        }
+      )
+        .insert({
+          name: nextName,
+          code: nextCode,
+          year: nextYear,
+          season: nextSeason,
+          is_active: true,
+          is_archived: false,
+        })
+        .select()
+        .single();
+
+      if (insErr || !created) {
+        return { success: false, error: insErr?.message || "Failed to create next semester." };
+      }
+      resultSemester = created;
+    }
+
+    await (
+      supabase.from("admin_audit_logs") as unknown as { insert: (p: unknown) => Promise<unknown> }
+    ).insert({
+      actor_id: adminUser.id,
+      actor_role: adminProfile.role,
+      action: "SEMESTER_ADVANCED",
+      entity_type: "semester",
+      entity_id: resultSemester.id,
+      after_data: resultSemester,
+    });
+
+    revalidatePath("/admin/semesters");
+    revalidatePath("/admin");
+    revalidatePath("/advisor");
+    revalidatePath("/dashboard");
+    revalidatePath("/courses");
+
+    return { success: true, data: resultSemester };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to advance semester.",
+    };
+  }
+}

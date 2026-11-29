@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { AdvisorQueueData } from "@/lib/advisor/queue-service";
 import type { Database } from "@/types/database";
+import { fetchAdvisorQueueAction } from "@/app/advisor/queue/actions";
 
 interface AdvisorDashboardViewProps {
   profile: Database["public"]["Tables"]["profiles"]["Row"];
@@ -25,11 +26,38 @@ interface AdvisorDashboardViewProps {
 
 export function AdvisorDashboardView({
   profile,
-  data,
-  semesterLabel,
+  data: initialData,
+  semesterLabel: initialSemesterLabel,
 }: AdvisorDashboardViewProps) {
+  const [data, setData] = React.useState<AdvisorQueueData>(initialData);
+  const [selectedSemesterId, setSelectedSemesterId] = React.useState<string>(
+    initialData.selectedSemester.id
+  );
+  const [isSwitchingTerm, setIsSwitchingTerm] = React.useState(false);
   const [searchInput, setSearchInput] = React.useState("");
   const [batchFilter, setBatchFilter] = React.useState("ALL");
+
+  const semesterLabel = React.useMemo(() => {
+    const sem = data.selectedSemester;
+    if (!sem) return initialSemesterLabel;
+    return (
+      sem.name ||
+      `${sem.season.charAt(0).toUpperCase() + sem.season.slice(1)} ${sem.year}`
+    );
+  }, [data.selectedSemester, initialSemesterLabel]);
+
+  const handleSemesterChange = async (newSemesterId: string) => {
+    setSelectedSemesterId(newSemesterId);
+    setIsSwitchingTerm(true);
+    try {
+      const res = await fetchAdvisorQueueAction(newSemesterId);
+      if (res.success && res.data) {
+        setData(res.data);
+      }
+    } finally {
+      setIsSwitchingTerm(false);
+    }
+  };
 
   const inProgressCount = React.useMemo(
     () => data.pending.filter((item) => item.isUnderReview).length,
@@ -72,9 +100,30 @@ export function AdvisorDashboardView({
         </div>
 
         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#121827] border border-[#1c263c] text-xs font-mono text-slate-200 self-start sm:self-center">
-          <Calendar className="h-4 w-4 text-[#008764]" />
-          <span>Academic Term:</span>
-          <strong className="text-white font-semibold">{semesterLabel}</strong>
+          <Calendar className="h-4 w-4 text-[#008764] shrink-0" />
+          <span className="text-[#8e9db2]">Academic Term:</span>
+          {data.semesters.length > 1 ? (
+            <select
+              value={selectedSemesterId}
+              disabled={isSwitchingTerm}
+              onChange={(e) => handleSemesterChange(e.target.value)}
+              aria-label="Select Academic Term"
+              className="bg-transparent text-white font-semibold focus:outline-none cursor-pointer"
+            >
+              {data.semesters.map((sem) => {
+                const label =
+                  sem.name ||
+                  `${sem.season.charAt(0).toUpperCase() + sem.season.slice(1)} ${sem.year}`;
+                return (
+                  <option key={sem.id} value={sem.id} className="bg-[#121827] text-white">
+                    {label}{sem.is_active ? " (Active)" : ""}
+                  </option>
+                );
+              })}
+            </select>
+          ) : (
+            <strong className="text-white font-semibold">{semesterLabel}</strong>
+          )}
         </div>
       </div>
 
