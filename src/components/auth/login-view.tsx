@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
-  GraduationCap,
   ShieldAlert,
   AlertCircle,
   ShieldCheck,
 } from "lucide-react";
+import { DiuLogo } from "@/components/brand/diu-logo";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { EmailSignInForm } from "@/components/auth/email-sign-in-form";
@@ -54,8 +54,8 @@ export async function LoginPageView({ searchParams, emailAuthEnabled: propEmailA
       <div className="w-full max-w-md space-y-6">
         {/* Brand Banner */}
         <div className="text-center space-y-2">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#008764] text-white shadow-md mb-2">
-            <GraduationCap className="h-6 w-6" />
+          <div className="flex justify-center mb-3">
+            <DiuLogo className="h-10" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
             DIU Course Registration

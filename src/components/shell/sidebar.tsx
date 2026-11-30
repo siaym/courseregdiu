@@ -116,13 +116,10 @@ export function Sidebar({ role, isOpen, onClose }: SidebarProps) {
         {/* Top: Logo & Navigation */}
         <div className="space-y-6">
           {/* DIU Brand Logo */}
-          <Link href={homeHref} className="flex items-center gap-3 group" onClick={onClose}>
-            <DiuLogo className="h-9 w-9 shrink-0" />
-            <div className="leading-tight">
-              <div className="text-xs font-bold text-white tracking-tight group-hover:text-emerald-400 transition-colors">
-                DIU Portal
-              </div>
-              <div className="text-[11px] text-[#8e9db2]">Course Registration</div>
+          <Link href={homeHref} className="flex flex-col gap-1.5 group" onClick={onClose}>
+            <DiuLogo className="h-8 shrink-0" showText={false} />
+            <div className="text-[11px] font-medium text-[#8e9db2] group-hover:text-emerald-400 transition-colors pl-0.5">
+              Course Registration Portal
             </div>
           </Link>
 
