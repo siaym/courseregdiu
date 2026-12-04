@@ -2,6 +2,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 import type { UserRole, Database } from "@/types/database";
 import {
   MOCK_STUDENT_PROFILE,
@@ -394,7 +395,7 @@ export async function requireAssignedRegistration(
     const supabase = await getSupabaseServerClient();
     const regResult = await supabase
       .from("registrations")
-      .select("id, student_id, semester_id, advisor_id")
+      .select("id, student_id, semester_id")
       .eq("id", registrationId)
       .maybeSingle();
 
@@ -402,30 +403,32 @@ export async function requireAssignedRegistration(
       id: string;
       student_id: string;
       semester_id: string;
-      advisor_id: string | null;
     } | null;
 
     if (!regResult.error && reg) {
-      if (reg.advisor_id === profile.id) {
-        return true;
-      }
       const assignmentResult = await supabase
         .from("advisor_assignments")
         .select("id")
         .eq("advisor_id", profile.id)
         .eq("student_id", reg.student_id)
         .eq("semester_id", reg.semester_id)
+        .eq("is_active", true)
         .maybeSingle();
 
-      if (assignmentResult.data) {
+      if (!assignmentResult.error && assignmentResult.data) {
         return true;
       }
     }
   } catch {
-    // Fall through to dev check
+    // Fall through to fail-closed check below
   }
 
-  // 2. Local mock check for development mode
+  // Never fall back to mock data in production or when live Supabase is configured
+  if (process.env.NODE_ENV === "production" || isSupabaseConfigured()) {
+    redirect("/unauthorized");
+  }
+
+  // 2. Local mock check strictly for isolated non-production dev/test without Supabase
   const isAssigned = MOCK_ADVISEE_QUEUE.some(
     (app) => app.registration.id === registrationId
   );

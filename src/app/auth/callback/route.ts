@@ -42,11 +42,34 @@ export function validateSafeRedirect(target: string | null | undefined): string 
   return isWhitelisted ? trimmed : "/dashboard";
 }
 
+function resolveTrustedOrigin(request: Request, requestUrl: URL): string {
+  const forwardedHost = request.headers.get("x-forwarded-host")?.trim().toLowerCase();
+  const forwardedProto = request.headers.get("x-forwarded-proto")?.trim().toLowerCase() === "http" ? "http" : "https";
+
+  if (!forwardedHost) {
+    return requestUrl.origin;
+  }
+
+  const trustedHosts = new Set<string>([requestUrl.host.toLowerCase()]);
+  if (process.env.NEXT_PUBLIC_SITE_URL) {
+    try {
+      trustedHosts.add(new URL(process.env.NEXT_PUBLIC_SITE_URL).host.toLowerCase());
+    } catch {
+      // Ignore malformed env
+    }
+  }
+  if (process.env.VERCEL_URL) {
+    trustedHosts.add(process.env.VERCEL_URL.trim().toLowerCase());
+  }
+
+  return trustedHosts.has(forwardedHost)
+    ? `${forwardedProto}://${forwardedHost}`
+    : requestUrl.origin;
+}
+
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
-  const origin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : requestUrl.origin;
+  const origin = resolveTrustedOrigin(request, requestUrl);
 
   const code = requestUrl.searchParams.get("code");
   const cookieStore = await cookies();

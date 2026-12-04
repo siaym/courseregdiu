@@ -261,42 +261,42 @@ export async function reassignAdviseeSectionAction({
     }
   }
 
-  // 1. Update Supabase registration_items
+  // 1. Atomic section switch in Supabase via switch_section_atomic RPC
   let sectionLabel = newSectionId;
   try {
     const supabase = await getSupabaseServerClient();
 
-    const { data: targetSec } = await supabase
+    const { data: targetSec, error: targetSecErr } = await supabase
       .from("sections")
-      .select("id, section_name, capacity, enrolled_count")
+      .select("id, section_name")
       .eq("id", newSectionId)
       .maybeSingle();
 
-    if (targetSec) {
-      const sec = targetSec as {
-        id: string;
-        section_name: string;
-        capacity: number;
-        enrolled_count: number;
+    if (targetSecErr) {
+      return {
+        success: false,
+        error: `Database error: Failed to look up target section (${targetSecErr.message}).`,
       };
-      if (sec.enrolled_count >= sec.capacity) {
+    }
+
+    if (targetSec) {
+      sectionLabel = (targetSec as { id: string; section_name: string }).section_name;
+
+      const { data: rpcResult, error: rpcErr } = await (
+        supabase.rpc as unknown as (
+          fn: string,
+          args: Record<string, unknown>
+        ) => Promise<{ data: { success?: boolean; error?: string } | null; error: { message: string } | null }>
+      )("switch_section_atomic", {
+        p_registration_id: registrationId,
+        p_old_section_id: currentSectionId,
+        p_new_section_id: newSectionId,
+      });
+
+      if (rpcErr || !rpcResult?.success) {
         return {
           success: false,
-          error: `Section ${sec.section_name} is at full capacity (${sec.enrolled_count}/${sec.capacity}).`,
-        };
-      }
-      sectionLabel = sec.section_name;
-
-      const { error: updateErr } = await supabase
-        .from("registration_items")
-        .update({ section_id: newSectionId })
-        .eq("registration_id", registrationId)
-        .eq("section_id", currentSectionId);
-
-      if (updateErr) {
-        return {
-          success: false,
-          error: `Database error: Failed to reassign section (${updateErr.message}).`,
+          error: rpcErr?.message || rpcResult?.error || "Failed to reassign section atomically.",
         };
       }
 

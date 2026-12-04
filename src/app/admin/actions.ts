@@ -222,19 +222,26 @@ export async function updateAlternativeEmailStatusAction(
 
     const actionType = isActive ? "REACTIVATED" : "DEACTIVATED";
 
-    await (supabase.from("authorized_emails") as unknown as {
+    const updateRes = (await (supabase.from("authorized_emails") as unknown as {
       update: (record: unknown) => {
-        eq: (col: string, val: string) => Promise<unknown>;
+        eq: (col: string, val: string) => Promise<{ error: { message: string } | null }>;
       };
     })
       .update({
         is_active: isActive,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", authorizedEmailId);
+      .eq("id", authorizedEmailId)) as { error: { message: string } | null };
 
-    await (supabase.from("email_authorization_audit") as unknown as {
-      insert: (record: unknown) => Promise<unknown>;
+    if (updateRes.error) {
+      return {
+        success: false,
+        error: `Failed to update email authorization status: ${updateRes.error.message}`,
+      };
+    }
+
+    const auditRes = (await (supabase.from("email_authorization_audit") as unknown as {
+      insert: (record: unknown) => Promise<{ error: { message: string } | null }>;
     }).insert({
       authorized_email_id: authorizedEmailId,
       profile_id: currentRecord.profile_id,
@@ -243,11 +250,24 @@ export async function updateAlternativeEmailStatusAction(
       actor_id: adminUser.id,
       reason: reason,
       metadata: { previousState: currentRecord.is_active, newState: isActive },
-    });
+    })) as { error: { message: string } | null };
+
+    if (auditRes.error) {
+      return {
+        success: false,
+        error: `Email status updated, but audit log write failed: ${auditRes.error.message}`,
+      };
+    }
 
     revalidatePath("/admin/emails");
     return { success: true };
-  } catch {
+  } catch (err: unknown) {
+    if (process.env.NODE_ENV === "production" || isSupabaseConfigured()) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : "Database error while updating email status.",
+      };
+    }
     const record = MOCK_AUTHORIZED_EMAILS.find((r) => r.id === authorizedEmailId);
     if (!record) {
       return { success: false, error: "Authorized email record not found." };
@@ -305,8 +325,20 @@ export async function removeAlternativeEmailAction(
       return { success: false, error: "Authorized email record not found." };
     }
 
-    await (supabase.from("email_authorization_audit") as unknown as {
-      insert: (record: unknown) => Promise<unknown>;
+    const { error: deleteErr } = await supabase
+      .from("authorized_emails")
+      .delete()
+      .eq("id", authorizedEmailId);
+
+    if (deleteErr) {
+      return {
+        success: false,
+        error: `Failed to revoke authorized email: ${deleteErr.message}`,
+      };
+    }
+
+    const auditRes = (await (supabase.from("email_authorization_audit") as unknown as {
+      insert: (record: unknown) => Promise<{ error: { message: string } | null }>;
     }).insert({
       authorized_email_id: authorizedEmailId,
       profile_id: currentRecord.profile_id,
@@ -315,13 +347,24 @@ export async function removeAlternativeEmailAction(
       actor_id: adminUser.id,
       reason: reason,
       metadata: { revokedRecord: currentRecord },
-    });
+    })) as { error: { message: string } | null };
 
-    await supabase.from("authorized_emails").delete().eq("id", authorizedEmailId);
+    if (auditRes.error) {
+      return {
+        success: false,
+        error: `Email revoked, but audit log write failed: ${auditRes.error.message}`,
+      };
+    }
 
     revalidatePath("/admin/emails");
     return { success: true };
-  } catch {
+  } catch (err: unknown) {
+    if (process.env.NODE_ENV === "production" || isSupabaseConfigured()) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : "Database error while revoking email.",
+      };
+    }
     const idx = MOCK_AUTHORIZED_EMAILS.findIndex((r) => r.id === authorizedEmailId);
     if (idx === -1) {
       return { success: false, error: "Authorized email record not found." };

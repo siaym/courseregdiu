@@ -27,7 +27,9 @@ export const studentRegistrationSubmitSchema = z.object({
     .array(courseSelectionItemSchema)
     .min(1, "Select at least 1 course to submit registration application")
     .max(20, "Cannot register for more than 20 courses simultaneously"),
-  isPaid: z.boolean().optional().default(true),
+  isPaid: z.boolean({
+    message: "Payment declaration (Paid / Unpaid) is required",
+  }),
 });
 
 export type CourseSelectionItemInput = z.infer<typeof courseSelectionItemSchema>;

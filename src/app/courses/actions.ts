@@ -175,20 +175,45 @@ export async function submitStudentRegistration(
   >();
 
   const isMockCoursePayload = courses.some((c) => c.courseId.startsWith("course-"));
-  if (!isMockCoursePayload || process.env.NODE_ENV === "production") {
+  const mustUseLiveDb = process.env.NODE_ENV === "production" || !isMockCoursePayload;
+
+  if (process.env.NODE_ENV === "production" && isMockCoursePayload) {
+    return {
+      success: false,
+      error: "Invalid course selection: Mock course identifiers are not permitted in production.",
+    };
+  }
+
+  if (mustUseLiveDb) {
     try {
       const supabase = await getSupabaseServerClient();
       const requestedSemesterId =
         typeof (input as { semesterId?: unknown }).semesterId === "string"
           ? (input as { semesterId: string }).semesterId.trim()
           : "";
-      const semQuery = requestedSemesterId
-        ? supabase.from("semesters").select("id, name, season, year").eq("id", requestedSemesterId).maybeSingle()
-        : supabase.from("semesters").select("id, name, season, year").eq("is_active", true).maybeSingle();
-      const { data: activeSem } = await semQuery;
 
-      if (activeSem) {
+      const { data: activeSem, error: semErr } = await supabase
+        .from("semesters")
+        .select("id, name, season, year")
+        .eq("is_active", true)
+        .maybeSingle();
+
+      if (semErr || !activeSem) {
+        if (mustUseLiveDb) {
+          return {
+            success: false,
+            error: "No active registration semester is currently configured.",
+          };
+        }
+      } else {
         const s = activeSem as { id: string; name?: string | null; season: string; year: number };
+        if (requestedSemesterId && requestedSemesterId !== s.id) {
+          return {
+            success: false,
+            error: "Selected semester is not the active registration semester.",
+          };
+        }
+
         activeSemesterId = s.id;
         activeSemesterLabel = s.name || `${s.season.charAt(0).toUpperCase() + s.season.slice(1)} ${s.year}`;
 
@@ -203,13 +228,20 @@ export async function submitStudentRegistration(
         assignedAdvisorId = (asg as { advisor_id: string | null } | null)?.advisor_id ?? null;
       }
 
-      const { data: dbCourses } = await supabase
+      const { data: dbCourses, error: coursesErr } = await supabase
         .from("courses")
         .select("id, code, title, credits, category, is_active")
         .in(
           "id",
           courses.map((c) => c.courseId)
         );
+
+      if (coursesErr && mustUseLiveDb) {
+        return {
+          success: false,
+          error: `Unable to verify selected courses against the catalog (${coursesErr.message}).`,
+        };
+      }
 
       for (const row of (dbCourses || []) as {
         id: string;
@@ -228,16 +260,82 @@ export async function submitStudentRegistration(
           is_active: row.is_active,
         });
       }
-    } catch {
-      // Dev/test fallback
+
+      const { data: dbSections, error: sectionsErr } = await supabase
+        .from("sections")
+        .select("id, course_id, semester_id, section_name")
+        .in(
+          "id",
+          courses.map((c) => c.sectionId)
+        );
+
+      if (sectionsErr && mustUseLiveDb) {
+        return {
+          success: false,
+          error: `Unable to verify selected sections (${sectionsErr.message}).`,
+        };
+      }
+
+      const sectionById = new Map<
+        string,
+        { id: string; course_id: string; semester_id: string; section_name: string }
+      >();
+      for (const sec of (dbSections || []) as {
+        id: string;
+        course_id: string;
+        semester_id: string;
+        section_name: string;
+      }[]) {
+        sectionById.set(sec.id, sec);
+      }
+
+      if (mustUseLiveDb) {
+        for (const c of courses) {
+          if (!authoritativeCourseMap.has(c.courseId)) {
+            return {
+              success: false,
+              error: `Selected course ${c.courseCode} was not found in the official catalog.`,
+            };
+          }
+          const sec = sectionById.get(c.sectionId);
+          if (!sec) {
+            return {
+              success: false,
+              error: `Selected section for ${c.courseCode} was not found.`,
+            };
+          }
+          if (sec.course_id !== c.courseId) {
+            return {
+              success: false,
+              error: `Section ${sec.section_name} does not belong to course ${c.courseCode}.`,
+            };
+          }
+          if (sec.semester_id !== activeSemesterId) {
+            return {
+              success: false,
+              error: `Section ${sec.section_name} is not offered in ${activeSemesterLabel}.`,
+            };
+          }
+        }
+      }
+    } catch (err: unknown) {
+      if (mustUseLiveDb) {
+        const msg = err instanceof Error ? err.message : "Database verification failed";
+        return {
+          success: false,
+          error: `Unable to verify academic catalog and sections (${msg}).`,
+        };
+      }
     }
   }
 
-  const requestedBatch =
-    typeof (input as { batch?: unknown }).batch === "string"
-      ? (input as { batch: string }).batch.trim()
-      : "";
-  const studentBatch = normalizeBatch(requestedBatch || profile.batch || "60");
+  if (mustUseLiveDb && !profile.batch) {
+    return {
+      success: false,
+      error: "Your student batch is not configured on your profile. Please contact the Registrar.",
+    };
+  }
+  const studentBatch = normalizeBatch(profile.batch || "60");
   const normalizedCourses = [];
   for (const c of courses) {
     const authCourse = authoritativeCourseMap.get(c.courseId);
@@ -274,8 +372,14 @@ export async function submitStudentRegistration(
     });
   }
 
-  // 5. Payment status: manually marked by the student after completing payment
-  const isPaymentCleared = typeof isPaid === "boolean" ? isPaid : true;
+  // 5. Payment status: explicitly declared by the student (Paid / Unpaid)
+  if (typeof isPaid !== "boolean") {
+    return {
+      success: false,
+      error: "Payment declaration (Paid / Unpaid) is required before submitting.",
+    };
+  }
+  const isPaymentCleared = isPaid;
   const referenceId = `REG-2027-SP-${Math.floor(1000 + Math.random() * 9000)}`;
 
   // 6. Duplicate submission prevention & Reference Generation
@@ -445,7 +549,6 @@ export async function submitStudentRegistration(
       )
         .update({
           status: "draft",
-          advisor_id: assignedAdvisorId,
           previous_section: previousSection,
           desired_section: desiredSection,
           payment_cleared: isPaymentCleared,

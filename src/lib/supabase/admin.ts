@@ -4,7 +4,13 @@ import { getSupabaseUrl, getSupabaseServiceRoleKey } from "./config";
 
 export function getSupabaseAdminClient() {
   const supabaseUrl = getSupabaseUrl();
-  const serviceRoleKey = getSupabaseServiceRoleKey() || "placeholder-service-role-key";
+  const serviceRoleKey = getSupabaseServiceRoleKey();
+
+  if (!serviceRoleKey) {
+    throw new Error(
+      "[Supabase Configuration Error]: SUPABASE_SERVICE_ROLE_KEY is required for admin server operations."
+    );
+  }
 
   return createClient<Database>(supabaseUrl, serviceRoleKey, {
     auth: {

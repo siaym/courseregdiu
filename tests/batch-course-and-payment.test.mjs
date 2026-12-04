@@ -72,6 +72,7 @@ test("Scenario 4: Server-side validation rejects unconfigured courses in registr
   const invalidPayload = {
     previousSection: "60_A",
     desiredSection: "60_B",
+    isPaid: true,
     courses: [
       {
         courseId: "course-cse499", // Final Year Project, not in Batch 60 curriculum
@@ -97,6 +98,7 @@ test("Scenario 5: Duplicate courses are rejected", async () => {
   const duplicatePayload = {
     previousSection: "60_A",
     desiredSection: "60_B",
+    isPaid: true,
     courses: [
       {
         courseId: "course-cse221",
@@ -150,6 +152,7 @@ test("Scenario 7: General and Retake is stored independently per course", async 
   const validPayload = {
     previousSection: "60_A",
     desiredSection: "60_B",
+    isPaid: true,
     courses: [
       {
         courseId: "course-cse221",
