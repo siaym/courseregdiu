@@ -13,6 +13,7 @@ export default async function AdminBatchesPage() {
         available={data.available}
         errorMessage={data.errorMessage}
         initialBatches={data.batches}
+        students={data.students}
         departments={data.departments}
       />
     </AppShell>

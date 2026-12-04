@@ -20,12 +20,13 @@ import {
   updateBatchAction,
   toggleBatchActiveAction,
 } from "@/app/admin/batches/actions";
-import type { BatchDirectoryItem, DepartmentRow } from "@/lib/admin/admin-service";
+import type { BatchDirectoryItem, DepartmentRow, RegisteredStudentItem } from "@/lib/admin/admin-service";
 
 interface BatchManagementViewProps {
   available: boolean;
   errorMessage?: string;
   initialBatches: BatchDirectoryItem[];
+  students?: RegisteredStudentItem[];
   departments: DepartmentRow[];
 }
 
@@ -33,6 +34,7 @@ export function BatchManagementView({
   available,
   errorMessage,
   initialBatches,
+  students = [],
   departments,
 }: BatchManagementViewProps) {
   const router = useRouter();
@@ -67,6 +69,22 @@ export function BatchManagementView({
       );
     });
   }, [initialBatches, search, deptFilter]);
+
+  const filteredStudents = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return students.filter((s) => {
+      if (deptFilter !== "all" && (s.department_code || "") !== deptFilter) return false;
+      if (!q) return true;
+      return (
+        (s.full_name || "").toLowerCase().includes(q) ||
+        s.email.toLowerCase().includes(q) ||
+        (s.diu_id || "").toLowerCase().includes(q) ||
+        (s.batch || "").toLowerCase().includes(q) ||
+        (s.department_code || "").toLowerCase().includes(q) ||
+        (s.advisorName || "").toLowerCase().includes(q)
+      );
+    });
+  }, [students, search, deptFilter]);
 
   const openCreate = () => {
     setEditingBatch(null);
@@ -297,6 +315,95 @@ export function BatchManagementView({
                           <Power className="h-3.5 w-3.5" />
                         </Button>
                       </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Registered Students Directory */}
+      <div className="rounded-xl border border-[#1c263c] bg-[#121827] overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#1c263c] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              <span>Registered Students</span>
+              <span className="inline-flex items-center rounded-md border border-[#1c263c] bg-[#0b0f19] px-2 py-0.5 text-xs font-mono text-sky-400">
+                {filteredStudents.length}
+                {filteredStudents.length !== students.length ? ` / ${students.length}` : ""}
+              </span>
+            </h2>
+            <p className="text-xs text-[#8e9db2] mt-0.5">
+              All student accounts in the portal, including students whose batch is not yet linked to a batch record above.
+            </p>
+          </div>
+          <Link
+            href="/admin/assignments"
+            className="text-xs font-medium text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 self-start sm:self-auto"
+          >
+            <span>Manage Advisor Assignments</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead className="bg-[#0f1523] border-b border-[#1c263c]">
+              <tr>
+                <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Student
+                </th>
+                <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  DIU ID
+                </th>
+                <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Department
+                </th>
+                <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Batch
+                </th>
+                <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Advisor
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#1c263c] text-xs">
+              {filteredStudents.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-8 text-center text-[#8e9db2]">
+                    No registered students match the current filter.
+                  </td>
+                </tr>
+              ) : (
+                filteredStudents.map((st) => (
+                  <tr key={st.id} className="hover:bg-[#172136]/50 transition-colors">
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-white">
+                        {st.full_name || "Unnamed Student"}
+                      </div>
+                      <div className="text-slate-400 mt-0.5">{st.email}</div>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-slate-200">
+                      {st.diu_id || <span className="text-amber-400">Pending Onboarding</span>}
+                    </td>
+                    <td className="px-4 py-3 text-slate-300">
+                      {st.department_code || "—"}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-emerald-400">
+                      {st.batch || <span className="text-slate-500">Not set</span>}
+                    </td>
+                    <td className="px-4 py-3">
+                      {st.isAssigned ? (
+                        <span className="inline-flex items-center rounded-md border border-[#064e3b] bg-[#062822] px-2 py-0.5 font-medium text-[#10b981]">
+                          {st.advisorName}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-md border border-amber-800/70 bg-amber-950/40 px-2 py-0.5 font-medium text-amber-300">
+                          Unassigned
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))

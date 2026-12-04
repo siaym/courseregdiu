@@ -50,6 +50,17 @@ export interface BatchDirectoryItem extends BatchRow {
   eligibleSemesterNames: string[];
 }
 
+export interface RegisteredStudentItem {
+  id: string;
+  full_name: string | null;
+  email: string;
+  diu_id: string | null;
+  batch: string | null;
+  department_code: string | null;
+  advisorName: string | null;
+  isAssigned: boolean;
+}
+
 export function formatSemesterLabel(sem: Pick<SemesterRow, "name" | "code" | "season" | "year">): string {
   if (sem.name) return sem.name;
   const seasonLabel = sem.season.charAt(0).toUpperCase() + sem.season.slice(1);
@@ -357,22 +368,36 @@ export async function getAdvisorDirectoryData(): Promise<{
 /**
  * Fetches batches with real student counts, advisor distribution, and eligible semesters.
  */
+function extractBatchToken(val: string | null | undefined): string | null {
+  if (!val) return null;
+  const trimmed = val.trim().toLowerCase();
+  if (!trimmed) return null;
+  const match = trimmed.match(/(?:batch\s*)?(\d{1,4})(?:st|nd|rd|th)?/i);
+  return match ? match[1] : null;
+}
+
 export async function getBatchDirectoryData(): Promise<{
   available: boolean;
   errorMessage?: string;
   batches: BatchDirectoryItem[];
+  students: RegisteredStudentItem[];
   departments: DepartmentRow[];
 }> {
   try {
     const supabase = await getSupabaseServerClient();
 
-    const [batchesRes, studentsRes, assignmentsRes, bscRes, semestersRes, departmentsRes] = await Promise.all([
+    const [batchesRes, studentsRes, assignmentsRes, advisorsRes, bscRes, semestersRes, departmentsRes] = await Promise.all([
       supabase.from("batches").select("*").order("batch_label", { ascending: true }),
-      supabase.from("profiles").select("id, batch, department_code").eq("role", "student"),
+      supabase
+        .from("profiles")
+        .select("id, full_name, email, diu_id, batch, department_code")
+        .eq("role", "student")
+        .order("full_name", { ascending: true }),
       supabase
         .from("advisor_assignments")
         .select("student_id, advisor_id, advisor_profile_id, is_active")
         .eq("is_active", true),
+      supabase.from("advisor_profiles").select("id, profile_id, full_name"),
       supabase.from("batch_semester_courses").select("batch, semester_id"),
       supabase.from("semesters").select("*"),
       supabase.from("departments").select("*").order("code", { ascending: true }),
@@ -383,6 +408,7 @@ export async function getBatchDirectoryData(): Promise<{
         available: false,
         errorMessage: `Unable to load batches: ${batchesRes.error.message}`,
         batches: [],
+        students: [],
         departments: [],
       };
     }
@@ -392,8 +418,17 @@ export async function getBatchDirectoryData(): Promise<{
       semesterMap.set(sem.id, sem);
     }
 
+    const advisorNameById = new Map<string, string>();
+    for (const adv of (advisorsRes.data || []) as { id: string; profile_id: string | null; full_name: string }[]) {
+      advisorNameById.set(adv.id, adv.full_name);
+      if (adv.profile_id) advisorNameById.set(adv.profile_id, adv.full_name);
+    }
+
     const students = (studentsRes.data || []) as {
       id: string;
+      full_name: string | null;
+      email: string;
+      diu_id: string | null;
       batch: string | null;
       department_code: string | null;
     }[];
@@ -414,12 +449,17 @@ export async function getBatchDirectoryData(): Promise<{
 
     const batches: BatchDirectoryItem[] = ((batchesRes.data || []) as BatchRow[]).map((b) => {
       const normLabel = b.batch_label.trim().toLowerCase();
-      const normNum = b.batch_number?.trim().toLowerCase();
+      const normNum = b.batch_number?.trim().toLowerCase() || null;
+      const batchToken = normNum || extractBatchToken(b.batch_label);
 
       const matchingStudents = students.filter((s) => {
         if (!s.batch) return false;
         const sb = s.batch.trim().toLowerCase();
-        const matchesBatch = sb === normLabel || (normNum ? sb === normNum || sb.startsWith(`${normNum} `) : false);
+        const studentToken = extractBatchToken(s.batch);
+        const matchesBatch =
+          sb === normLabel ||
+          (normNum ? sb === normNum || sb.startsWith(`${normNum} `) : false) ||
+          (batchToken !== null && studentToken !== null && batchToken === studentToken);
         const matchesDept = !b.department_code || !s.department_code || b.department_code === s.department_code;
         return matchesBatch && matchesDept;
       });
@@ -437,7 +477,8 @@ export async function getBatchDirectoryData(): Promise<{
       const semNames = new Set<string>();
       for (const row of bscRows) {
         const rb = row.batch.trim().toLowerCase();
-        if (rb === normLabel || (normNum && rb === normNum)) {
+        const rowToken = extractBatchToken(row.batch);
+        if (rb === normLabel || (normNum && rb === normNum) || (batchToken && rowToken === batchToken)) {
           const sem = semesterMap.get(row.semester_id);
           if (sem) semNames.add(formatSemesterLabel(sem));
         }
@@ -452,9 +493,24 @@ export async function getBatchDirectoryData(): Promise<{
       };
     });
 
+    const registeredStudents: RegisteredStudentItem[] = students.map((s) => {
+      const advKey = assignmentByStudent.get(s.id);
+      return {
+        id: s.id,
+        full_name: s.full_name,
+        email: s.email,
+        diu_id: s.diu_id,
+        batch: s.batch,
+        department_code: s.department_code,
+        advisorName: advKey ? advisorNameById.get(advKey) || "Assigned" : null,
+        isAssigned: Boolean(advKey),
+      };
+    });
+
     return {
       available: true,
       batches,
+      students: registeredStudents,
       departments: (departmentsRes.data || []) as DepartmentRow[],
     };
   } catch (err: unknown) {
@@ -462,6 +518,7 @@ export async function getBatchDirectoryData(): Promise<{
       available: false,
       errorMessage: err instanceof Error ? err.message : "Failed to load batch directory.",
       batches: [],
+      students: [],
       departments: [],
     };
   }
