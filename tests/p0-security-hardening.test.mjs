@@ -6,6 +6,7 @@ import path from "node:path";
 import { requireAssignedRegistration } from "../src/lib/auth/roles.ts";
 import { submitStudentRegistration } from "../src/app/courses/actions.ts";
 import { generateAdvisorDecisionEmail } from "../src/lib/email/resend.ts";
+import { isCourseEligibleForBatch } from "../src/lib/curriculum/batch-course-service.ts";
 
 test("P0 Security: requireAssignedRegistration fails closed in production even for mock IDs", async () => {
   const prevEnv = process.env.NODE_ENV;
@@ -115,6 +116,8 @@ test("P0 Security: 20261205000000_p0_security_hardening.sql enforces DB-level co
 
 test("P0 Security: next.config.ts configures HTTP security headers and middleware fails closed", () => {
   const nextConfig = fs.readFileSync(path.join(process.cwd(), "next.config.ts"), "utf8");
+  assert.ok(nextConfig.includes("Content-Security-Policy"));
+  assert.ok(nextConfig.includes("frame-ancestors 'none'"));
   assert.ok(nextConfig.includes("X-Frame-Options"));
   assert.ok(nextConfig.includes("X-Content-Type-Options"));
   assert.ok(nextConfig.includes("Strict-Transport-Security"));
@@ -125,4 +128,25 @@ test("P0 Security: next.config.ts configures HTTP security headers and middlewar
     "utf8"
   );
   assert.ok(middleware.includes("authLookupFailed"));
+});
+
+test("P0 Security: isCourseEligibleForBatch fails closed when batch has no configured courses", async () => {
+  const eligible = await isCourseEligibleForBatch("sem-spring-2027", "999", "course-cse221");
+  assert.equal(eligible, false, "Unconfigured batch must not treat all courses as eligible");
+});
+
+test("P0 Security: 20261205010000_atomic_registration_and_finalization.sql defines atomic RPCs", () => {
+  const migrationPath = path.join(
+    process.cwd(),
+    "supabase",
+    "migrations",
+    "20261205010000_atomic_registration_and_finalization.sql"
+  );
+  const sql = fs.readFileSync(migrationPath, "utf8");
+
+  assert.ok(sql.includes("CREATE OR REPLACE FUNCTION public.submit_student_registration_atomic"));
+  assert.ok(sql.includes("CREATE OR REPLACE FUNCTION public.finalize_advisor_review_atomic"));
+  assert.ok(sql.includes("REVOKE ALL ON FUNCTION public.submit_student_registration_atomic"));
+  assert.ok(sql.includes("REVOKE ALL ON FUNCTION public.finalize_advisor_review_atomic"));
+  assert.ok(sql.includes("FOR UPDATE OF s"));
 });

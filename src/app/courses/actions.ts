@@ -168,7 +168,6 @@ export async function submitStudentRegistration(
   // 4. Resolve active semester & verify each course against authoritative DB + batch eligibility
   let activeSemesterId = MOCK_CURRENT_SEMESTER.id;
   let activeSemesterLabel = ACTIVE_MOCK_SEMESTER_LABEL;
-  let assignedAdvisorId: string | null = profile.id === MOCK_ADVISOR_PROFILE.id ? null : MOCK_ADVISOR_PROFILE.id;
   const authoritativeCourseMap = new Map<
     string,
     { id: string; code: string; title: string; credits: number; category: string; is_active?: boolean }
@@ -216,16 +215,6 @@ export async function submitStudentRegistration(
 
         activeSemesterId = s.id;
         activeSemesterLabel = s.name || `${s.season.charAt(0).toUpperCase() + s.season.slice(1)} ${s.year}`;
-
-        const { data: asg } = await supabase
-          .from("advisor_assignments")
-          .select("advisor_id")
-          .eq("student_id", profile.id)
-          .eq("semester_id", s.id)
-          .eq("is_active", true)
-          .maybeSingle();
-
-        assignedAdvisorId = (asg as { advisor_id: string | null } | null)?.advisor_id ?? null;
       }
 
       const { data: dbCourses, error: coursesErr } = await supabase
@@ -383,292 +372,178 @@ export async function submitStudentRegistration(
   const referenceId = `REG-2027-SP-${Math.floor(1000 + Math.random() * 9000)}`;
 
   // 6. Duplicate submission prevention & Reference Generation
-  const registrationId = `reg-app-${profile.id.replace(/[^a-zA-Z0-9]/g, "-")}`;
+  let registrationId = `reg-app-${profile.id.replace(/[^a-zA-Z0-9]/g, "-")}`;
   const now = new Date();
-  const submittedAt = now.toISOString();
+  let submittedAt = now.toISOString();
 
   // 7. Calculate authoritative credit metrics
   const totalCredits = normalizedCourses.reduce((sum, c) => sum + c.credits, 0);
   const generalCourseCount = normalizedCourses.filter((c) => c.courseType === "general").length;
   const retakeCourseCount = normalizedCourses.filter((c) => c.courseType === "retake").length;
 
-  // 8. Build application object
-  const newApplication: StudentRegistrationApplication = {
-    registration: {
-      id: registrationId,
-      student_id: profile.id,
-      semester_id: MOCK_CURRENT_SEMESTER.id,
-      status: "pending_advisor",
-      submitted_at: submittedAt,
-      advisor_id: MOCK_ADVISOR_PROFILE.id,
-      reviewed_at: null,
-      advisor_notes: null,
-      payment_cleared: isPaymentCleared,
-      payment_reference: referenceId,
-      previous_section: previousSection,
-      desired_section: desiredSection,
-      created_at: submittedAt,
-      updated_at: submittedAt,
-    },
-    student: {
-      ...profile,
-      authorized_alternative_email: null,
-    },
-    semester: MOCK_CURRENT_SEMESTER,
-    formattedApplicationDate: now.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    }) + " • " + now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-    isUnderReview: false,
-    items: courses.map((c, idx) => {
-      const existingSection = MOCK_SECTIONS.find((s) => s.id === c.sectionId);
-      const isLab = c.courseTitle.toLowerCase().includes("lab") || c.credits <= 1.5;
-      const fallbackSection: ExtendedSection = existingSection || {
-        id: c.sectionId,
+  // 8. Persist atomically in Supabase when using live DB (production or real UUID payloads)
+  if (mustUseLiveDb) {
+    try {
+      const supabase = await getSupabaseServerClient();
+      const rpcItems = normalizedCourses.map((c) => ({
+        section_id: c.sectionId,
         course_id: c.courseId,
-        semester_id: MOCK_CURRENT_SEMESTER.id,
-        section_name: c.sectionName,
-        capacity: isLab ? 25 : 50,
-        enrolled_count: isLab ? 18 : 36,
-        room: isLab ? "CS-Lab 1" : "AB4-501",
-        schedule: [
-          { day: "Sunday", start_time: "08:30", end_time: "10:00", room: isLab ? "CS-Lab 1" : "AB4-501" },
-          { day: "Tuesday", start_time: "08:30", end_time: "10:00", room: isLab ? "CS-Lab 1" : "AB4-501" },
-        ],
-        instructor_name: "Assigned Faculty",
-        course_code: c.courseCode,
-        course_title: c.courseTitle,
-        credits: c.credits,
-        created_at: submittedAt,
-      };
-
-      const existingCourse = MOCK_COURSES.find((co) => co.id === c.courseId || co.code === c.courseCode);
-      const fallbackCourse = existingCourse || {
-        id: c.courseId,
-        code: c.courseCode,
-        title: c.courseTitle,
-        credits: c.credits,
-        department_code: profile.department_code || "CSE",
-        prerequisite_codes: [],
-        syllabus_url: null,
-        created_at: submittedAt,
-      };
-
-      return {
-        item: {
-          id: `item-${registrationId}-${idx + 1}`,
-          registration_id: registrationId,
-          section_id: c.sectionId,
-          course_type: c.courseType,
-          status: "enrolled" as const,
-          created_at: submittedAt,
-        },
-        section: fallbackSection,
-        course: fallbackCourse,
         course_type: c.courseType,
-      };
-    }),
-    totalCredits,
-    totalCourses: courses.length,
-    generalCourseCount,
-    retakeCourseCount,
-    hasScheduleConflict: false,
-    hasPrerequisiteConflict: false,
-    isProbation: (profile.cgpa ?? 4.0) < 2.0,
-  };
+      }));
 
-  // 6. Update in-memory advisee queue
-  const existingQueueIndex = MOCK_ADVISEE_QUEUE.findIndex(
-    (app) => app.registration.student_id === profile.id || app.registration.id === registrationId
-  );
-  if (existingQueueIndex >= 0) {
-    MOCK_ADVISEE_QUEUE[existingQueueIndex] = newApplication;
-  } else {
-    // Put student application at top of queue
-    MOCK_ADVISEE_QUEUE.unshift(newApplication);
-  }
+      const { data: rpcRes, error: rpcErr } = await (
+        supabase.rpc as unknown as (
+          fn: string,
+          args: Record<string, unknown>
+        ) => Promise<{
+          data: { success?: boolean; registration_id?: string; submitted_at?: string; error?: string } | null;
+          error: { message: string } | null;
+        }>
+      )("submit_student_registration_atomic", {
+        p_semester_id: activeSemesterId,
+        p_previous_section: previousSection,
+        p_desired_section: desiredSection,
+        p_is_paid: isPaymentCleared,
+        p_payment_reference: referenceId,
+        p_items: rpcItems,
+      });
 
-  // 7. Persist to cookie for SSR consistency across restarts/refreshes
-  try {
-    const cookieStore = await cookies();
-    cookieStore.set("diu_student_active_registration", JSON.stringify({
-      id: registrationId,
-      status: "pending_advisor",
-      previous_section: previousSection,
-      desired_section: desiredSection,
-      reference_id: referenceId,
-      submitted_at: submittedAt,
-      courses,
-      totalCredits,
-      generalCourseCount,
-      retakeCourseCount,
-    }), {
-      path: "/",
-      httpOnly: false, // accessible to client components
-      sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 7, // 7 days
-    });
-  } catch {
-    // Outside cookie context
-  }
-
-  // 8. Attempt Supabase Cloud persistence (RLS-compliant 3-step draft -> items -> pending_advisor)
-  try {
-    const supabase = await getSupabaseServerClient();
-
-    // Check if a registration already exists for this student + semester
-    const { data: existingReg } = await supabase
-      .from("registrations")
-      .select("id, status")
-      .eq("student_id", profile.id)
-      .eq("semester_id", activeSemesterId)
-      .maybeSingle();
-
-    const existingRow = existingReg as { id: string; status: string } | null;
-    let savedRegId: string | null = existingRow?.id || null;
-
-    if (existingRow) {
-      if (existingRow.status === "approved") {
+      if (rpcErr || !rpcRes?.success || !rpcRes.registration_id) {
         return {
           success: false,
-          error: "Your registration for this semester has already been approved.",
-        };
-      }
-      // Update existing draft/rejected/pending row back to draft first so items can be replaced under RLS
-      const { data: prepUpdated, error: prepErr } = await (
-        supabase.from("registrations") as unknown as {
-          update: (r: Record<string, unknown>) => {
-            eq: (c: string, v: string) => {
-              select: (cols: string) => {
-                maybeSingle: () => Promise<{ data: { id: string } | null; error: { message: string } | null }>;
-              };
-            };
-          };
-        }
-      )
-        .update({
-          status: "draft",
-          previous_section: previousSection,
-          desired_section: desiredSection,
-          payment_cleared: isPaymentCleared,
-          payment_reference: referenceId,
-          updated_at: submittedAt,
-        })
-        .eq("id", existingRow.id)
-        .select("id")
-        .maybeSingle();
-
-      if ((prepErr || !prepUpdated) && process.env.NODE_ENV === "production") {
-        return {
-          success: false,
-          error: prepErr
-            ? `Database error: Failed to prepare registration draft (${prepErr.message}).`
-            : "Database RLS policy blocked updating a returned registration. Please apply migration 20261130000000_allow_student_resubmit_rejected.sql in Supabase.",
-        };
-      }
-    } else {
-      // Insert new registration strictly in 'draft' status (required by RLS INSERT policy)
-      const draftRecord: Database["public"]["Tables"]["registrations"]["Insert"] = {
-        student_id: profile.id,
-        semester_id: activeSemesterId,
-        status: "draft",
-        advisor_id: assignedAdvisorId,
-        previous_section: previousSection,
-        desired_section: desiredSection,
-        payment_cleared: isPaymentCleared,
-        payment_reference: referenceId,
-        updated_at: submittedAt,
-      };
-      if (registrationId && registrationId.length === 36) {
-        draftRecord.id = registrationId;
-      }
-
-      const { data: insertedReg, error: insertError } = await (
-        supabase.from("registrations") as unknown as {
-          insert: (r: typeof draftRecord) => {
-            select: () => {
-              maybeSingle: () => Promise<{ data: { id: string } | null; error: { message: string } | null }>;
-            };
-          };
-        }
-      )
-        .insert(draftRecord)
-        .select()
-        .maybeSingle();
-
-      if (insertError && process.env.NODE_ENV === "production") {
-        return {
-          success: false,
-          error: `Database error: Failed to record course registration (${insertError.message}).`,
+          error: `Database error: ${rpcErr?.message || rpcRes?.error || "Failed to record course registration application."}`,
         };
       }
 
-      if (insertedReg?.id) {
-        savedRegId = insertedReg.id;
+      registrationId = rpcRes.registration_id;
+      if (rpcRes.submitted_at) {
+        submittedAt = rpcRes.submitted_at;
       }
-    }
-
-    if (savedRegId) {
-      const itemSnapshots: Database["public"]["Tables"]["registration_items"]["Insert"][] =
-        normalizedCourses.map((c) => ({
-          registration_id: savedRegId,
-          section_id: c.sectionId && c.sectionId.length === 36 ? c.sectionId : null,
-          course_id: c.courseId && c.courseId.length === 36 ? c.courseId : null,
-          course_code_snapshot: c.courseCode,
-          course_title_snapshot: c.courseTitle,
-          credits_snapshot: c.credits,
-          category_snapshot: c.category,
-          classification: c.courseType,
-          course_type: c.courseType,
-          status: "enrolled",
-        }));
-
-      await supabase.from("registration_items").delete().eq("registration_id", savedRegId);
-      const { error: itemsErr } = await (
-        supabase.from("registration_items") as unknown as {
-          insert: (rows: typeof itemSnapshots) => Promise<{ error: { message: string } | null }>;
-        }
-      ).insert(itemSnapshots);
-
-      if (itemsErr && process.env.NODE_ENV === "production") {
-        return {
-          success: false,
-          error: `Database error: Failed to persist registration items (${itemsErr.message}).`,
-        };
-      }
-
-      // Transition registration from 'draft' -> 'pending_advisor' (allowed by UPDATE RLS policy)
-      const { error: submitErr } = await (
-        supabase.from("registrations") as unknown as {
-          update: (r: Record<string, unknown>) => {
-            eq: (c: string, v: string) => Promise<{ error: { message: string } | null }>;
-          };
-        }
-      )
-        .update({
-          status: "pending_advisor",
-          submitted_at: submittedAt,
-          updated_at: submittedAt,
-        })
-        .eq("id", savedRegId);
-
-      if (submitErr && process.env.NODE_ENV === "production") {
-        return {
-          success: false,
-          error: `Database error: Failed to submit registration (${submitErr.message}).`,
-        };
-      }
-    }
-  } catch (err: unknown) {
-    if (process.env.NODE_ENV === "production") {
+    } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : "Database write failed";
       return {
         success: false,
         error: `Database error: Failed to record course registration application (${errMsg}).`,
       };
     }
-    // Safe fallback to mock store in dev
+  } else {
+    // Isolated non-production mock/dev mode (only when !mustUseLiveDb)
+    const newApplication: StudentRegistrationApplication = {
+      registration: {
+        id: registrationId,
+        student_id: profile.id,
+        semester_id: MOCK_CURRENT_SEMESTER.id,
+        status: "pending_advisor",
+        submitted_at: submittedAt,
+        advisor_id: MOCK_ADVISOR_PROFILE.id,
+        reviewed_at: null,
+        advisor_notes: null,
+        payment_cleared: isPaymentCleared,
+        payment_reference: referenceId,
+        previous_section: previousSection,
+        desired_section: desiredSection,
+        created_at: submittedAt,
+        updated_at: submittedAt,
+      },
+      student: {
+        ...profile,
+        authorized_alternative_email: null,
+      },
+      semester: MOCK_CURRENT_SEMESTER,
+      formattedApplicationDate: now.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }) + " • " + now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      isUnderReview: false,
+      items: courses.map((c, idx) => {
+        const existingSection = MOCK_SECTIONS.find((s) => s.id === c.sectionId);
+        const isLab = c.courseTitle.toLowerCase().includes("lab") || c.credits <= 1.5;
+        const fallbackSection: ExtendedSection = existingSection || {
+          id: c.sectionId,
+          course_id: c.courseId,
+          semester_id: MOCK_CURRENT_SEMESTER.id,
+          section_name: c.sectionName,
+          capacity: isLab ? 25 : 50,
+          enrolled_count: isLab ? 18 : 36,
+          room: isLab ? "CS-Lab 1" : "AB4-501",
+          schedule: [
+            { day: "Sunday", start_time: "08:30", end_time: "10:00", room: isLab ? "CS-Lab 1" : "AB4-501" },
+            { day: "Tuesday", start_time: "08:30", end_time: "10:00", room: isLab ? "CS-Lab 1" : "AB4-501" },
+          ],
+          instructor_name: "Assigned Faculty",
+          course_code: c.courseCode,
+          course_title: c.courseTitle,
+          credits: c.credits,
+          created_at: submittedAt,
+        };
+
+        const existingCourse = MOCK_COURSES.find((co) => co.id === c.courseId || co.code === c.courseCode);
+        const fallbackCourse = existingCourse || {
+          id: c.courseId,
+          code: c.courseCode,
+          title: c.courseTitle,
+          credits: c.credits,
+          department_code: profile.department_code || "CSE",
+          prerequisite_codes: [],
+          syllabus_url: null,
+          created_at: submittedAt,
+        };
+
+        return {
+          item: {
+            id: `item-${registrationId}-${idx + 1}`,
+            registration_id: registrationId,
+            section_id: c.sectionId,
+            course_type: c.courseType,
+            status: "enrolled" as const,
+            created_at: submittedAt,
+          },
+          section: fallbackSection,
+          course: fallbackCourse,
+          course_type: c.courseType,
+        };
+      }),
+      totalCredits,
+      totalCourses: courses.length,
+      generalCourseCount,
+      retakeCourseCount,
+      hasScheduleConflict: false,
+      hasPrerequisiteConflict: false,
+      isProbation: (profile.cgpa ?? 4.0) < 2.0,
+    };
+
+    const existingQueueIndex = MOCK_ADVISEE_QUEUE.findIndex(
+      (app) => app.registration.student_id === profile.id || app.registration.id === registrationId
+    );
+    if (existingQueueIndex >= 0) {
+      MOCK_ADVISEE_QUEUE[existingQueueIndex] = newApplication;
+    } else {
+      MOCK_ADVISEE_QUEUE.unshift(newApplication);
+    }
+
+    try {
+      const cookieStore = await cookies();
+      cookieStore.set("diu_student_active_registration", JSON.stringify({
+        id: registrationId,
+        status: "pending_advisor",
+        previous_section: previousSection,
+        desired_section: desiredSection,
+        reference_id: referenceId,
+        submitted_at: submittedAt,
+        courses,
+        totalCredits,
+        generalCourseCount,
+        retakeCourseCount,
+      }), {
+        path: "/",
+        httpOnly: false,
+        sameSite: "lax",
+        maxAge: 60 * 60 * 24 * 7,
+      });
+    } catch {
+      // Outside cookie context
+    }
   }
 
   // 9. Revalidate dependent paths

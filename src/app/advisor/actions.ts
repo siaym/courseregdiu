@@ -63,155 +63,167 @@ export async function finalizeAdvisorReviewAction({
 
   const targetStatus: RegistrationStatus = action === "approve" ? "approved" : "rejected";
   const now = new Date().toISOString();
+  const isMockReg = registrationId.startsWith("reg-app-");
+  const mustUseLiveDb = process.env.NODE_ENV === "production" || !isMockReg;
 
-  // 1. Update in-memory advisee queue
-  const appIndex = MOCK_ADVISEE_QUEUE.findIndex((a) => a.registration.id === registrationId);
-  if (appIndex >= 0) {
-    const existing = MOCK_ADVISEE_QUEUE[appIndex];
-    if (existing) {
-      existing.registration.status = targetStatus;
-      existing.registration.reviewed_at = now;
-      existing.registration.advisor_notes = notes || null;
-      existing.isUnderReview = false;
-    }
+  if (process.env.NODE_ENV === "production" && isMockReg) {
+    return {
+      success: false,
+      error: "Invalid registration identifier in production.",
+    };
   }
 
-  // 2. Update student active cookie if it matches
-  try {
-    const cookieStore = await cookies();
-    const studentCookie = cookieStore.get("diu_student_active_registration")?.value;
-    if (studentCookie) {
+  if (mustUseLiveDb) {
+    // 1. Atomic Supabase finalization RPC (validates assignment, pending_advisor state, and section capacity)
+    try {
+      const supabase = await getSupabaseServerClient();
+      const { data: rpcRes, error: rpcErr } = await (
+        supabase.rpc as unknown as (
+          fn: string,
+          args: Record<string, unknown>
+        ) => Promise<{
+          data: { success?: boolean; error?: string } | null;
+          error: { message: string } | null;
+        }>
+      )("finalize_advisor_review_atomic", {
+        p_registration_id: registrationId,
+        p_decision: targetStatus,
+        p_notes: notes || null,
+      });
+
+      if (rpcErr || !rpcRes?.success) {
+        return {
+          success: false,
+          error: `Database error: ${rpcErr?.message || rpcRes?.error || "Failed to finalize advisor review."}`,
+        };
+      }
+
+      // Best-effort transactional email notification to student with course & section breakdown
       try {
-        const parsed = JSON.parse(studentCookie);
-        if (parsed.id === registrationId) {
-          parsed.status = targetStatus;
-          parsed.advisor_notes = notes || null;
-          parsed.reviewed_at = now;
-          cookieStore.set("diu_student_active_registration", JSON.stringify(parsed), {
-            path: "/",
-            sameSite: "lax",
-            maxAge: 60 * 60 * 24 * 7,
+        const { data: regMeta } = await supabase
+          .from("registrations")
+          .select(
+            `
+            desired_section,
+            semester:semesters(name, season, year),
+            student:profiles!registrations_student_id_fkey(full_name, diu_id, email),
+            items:registration_items(
+              status,
+              course_type,
+              classification,
+              course_code_snapshot,
+              course_title_snapshot,
+              credits_snapshot,
+              course:courses(code, title, credits),
+              section:sections(section_name)
+            )
+          `
+          )
+          .eq("id", registrationId)
+          .maybeSingle();
+
+        const meta = regMeta as unknown as {
+          desired_section?: string | null;
+          semester?: { name?: string | null; season: string; year: number } | null;
+          student?: { full_name: string; diu_id: string | null; email: string } | null;
+          items?: Array<{
+            status: string;
+            course_type?: string | null;
+            classification?: string | null;
+            course_code_snapshot?: string | null;
+            course_title_snapshot?: string | null;
+            credits_snapshot?: number | null;
+            course?: { code: string; title: string; credits: number } | null;
+            section?: { section_name: string } | null;
+          }>;
+        } | null;
+
+        if (meta?.student?.email) {
+          const semName = meta.semester
+            ? meta.semester.name ||
+              `${meta.semester.season.charAt(0).toUpperCase() + meta.semester.season.slice(1)} ${meta.semester.year}`
+            : "Active Semester";
+
+          const emailCourses = (meta.items || [])
+            .filter((it) => it.status !== "dropped")
+            .map((it) => {
+              const code = it.course?.code || it.course_code_snapshot || "COURSE";
+              const title = it.course?.title || it.course_title_snapshot || "Course";
+              const credits = Number(it.course?.credits ?? it.credits_snapshot ?? 0);
+              const isLab = title.toLowerCase().includes("lab") || credits <= 1.5;
+              const fallbackSec = meta.desired_section
+                ? isLab
+                  ? `${meta.desired_section}1`
+                  : meta.desired_section
+                : "TBA";
+              const sectionName = it.section?.section_name || fallbackSec;
+              const courseType: "general" | "retake" =
+                it.course_type === "retake" || it.classification === "retake"
+                  ? "retake"
+                  : "general";
+              return { code, title, sectionName, courseType, credits };
+            });
+
+          const emailContent = generateAdvisorDecisionEmail({
+            studentName: meta.student.full_name,
+            studentId: meta.student.diu_id || "",
+            semesterName: semName,
+            advisorName: profile.full_name,
+            decision: action === "approve" ? "approved" : "rejected",
+            advisorNotes: notes || null,
+            courses: emailCourses,
+          });
+          await sendEmail({
+            to: meta.student.email,
+            subject: emailContent.subject,
+            html: emailContent.html,
           });
         }
       } catch {
-        // ignore parse error
+        // Non-blocking email dispatch
       }
-    }
-  } catch {
-    // outside cookie context
-  }
-
-  // 3. Supabase Cloud update
-  try {
-    const supabase = await getSupabaseServerClient();
-    const { error: updateError } = await supabase
-      .from("registrations")
-      .update({
-        status: targetStatus,
-        reviewed_at: now,
-        advisor_notes: notes || null,
-        updated_at: now,
-      })
-      .eq("id", registrationId);
-
-    if (updateError && (process.env.NODE_ENV === "production" || isSupabaseConfigured())) {
-      return {
-        success: false,
-        error: `Database error: Failed to record advisor determination (${updateError.message}).`,
-      };
-    }
-
-    // Best-effort transactional email notification to student with course & section breakdown
-    try {
-      const { data: regMeta } = await supabase
-        .from("registrations")
-        .select(
-          `
-          desired_section,
-          semester:semesters(name, season, year),
-          student:profiles!registrations_student_id_fkey(full_name, diu_id, email),
-          items:registration_items(
-            status,
-            course_type,
-            classification,
-            course_code_snapshot,
-            course_title_snapshot,
-            credits_snapshot,
-            course:courses(code, title, credits),
-            section:sections(section_name)
-          )
-        `
-        )
-        .eq("id", registrationId)
-        .maybeSingle();
-
-      const meta = regMeta as unknown as {
-        desired_section?: string | null;
-        semester?: { name?: string | null; season: string; year: number } | null;
-        student?: { full_name: string; diu_id: string | null; email: string } | null;
-        items?: Array<{
-          status: string;
-          course_type?: string | null;
-          classification?: string | null;
-          course_code_snapshot?: string | null;
-          course_title_snapshot?: string | null;
-          credits_snapshot?: number | null;
-          course?: { code: string; title: string; credits: number } | null;
-          section?: { section_name: string } | null;
-        }>;
-      } | null;
-
-      if (meta?.student?.email) {
-        const semName = meta.semester
-          ? meta.semester.name ||
-            `${meta.semester.season.charAt(0).toUpperCase() + meta.semester.season.slice(1)} ${meta.semester.year}`
-          : "Active Semester";
-
-        const emailCourses = (meta.items || [])
-          .filter((it) => it.status !== "dropped")
-          .map((it) => {
-            const code = it.course?.code || it.course_code_snapshot || "COURSE";
-            const title = it.course?.title || it.course_title_snapshot || "Course";
-            const credits = Number(it.course?.credits ?? it.credits_snapshot ?? 0);
-            const isLab = title.toLowerCase().includes("lab") || credits <= 1.5;
-            const fallbackSec = meta.desired_section
-              ? isLab
-                ? `${meta.desired_section}1`
-                : meta.desired_section
-              : "TBA";
-            const sectionName = it.section?.section_name || fallbackSec;
-            const courseType: "general" | "retake" =
-              it.course_type === "retake" || it.classification === "retake"
-                ? "retake"
-                : "general";
-            return { code, title, sectionName, courseType, credits };
-          });
-
-        const emailContent = generateAdvisorDecisionEmail({
-          studentName: meta.student.full_name,
-          studentId: meta.student.diu_id || "",
-          semesterName: semName,
-          advisorName: profile.full_name,
-          decision: action === "approve" ? "approved" : "rejected",
-          advisorNotes: notes || null,
-          courses: emailCourses,
-        });
-        await sendEmail({
-          to: meta.student.email,
-          subject: emailContent.subject,
-          html: emailContent.html,
-        });
-      }
-    } catch {
-      // Non-blocking email dispatch
-    }
-  } catch (err: unknown) {
-    if (process.env.NODE_ENV === "production" || isSupabaseConfigured()) {
+    } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : "Database write failed";
       return {
         success: false,
         error: `Database error: Failed to record advisor determination (${errMsg}).`,
       };
+    }
+  } else {
+    // Isolated non-production mock/dev update
+    const appIndex = MOCK_ADVISEE_QUEUE.findIndex((a) => a.registration.id === registrationId);
+    if (appIndex >= 0) {
+      const existing = MOCK_ADVISEE_QUEUE[appIndex];
+      if (existing) {
+        existing.registration.status = targetStatus;
+        existing.registration.reviewed_at = now;
+        existing.registration.advisor_notes = notes || null;
+        existing.isUnderReview = false;
+      }
+    }
+
+    try {
+      const cookieStore = await cookies();
+      const studentCookie = cookieStore.get("diu_student_active_registration")?.value;
+      if (studentCookie) {
+        try {
+          const parsed = JSON.parse(studentCookie);
+          if (parsed.id === registrationId) {
+            parsed.status = targetStatus;
+            parsed.advisor_notes = notes || null;
+            parsed.reviewed_at = now;
+            cookieStore.set("diu_student_active_registration", JSON.stringify(parsed), {
+              path: "/",
+              sameSite: "lax",
+              maxAge: 60 * 60 * 24 * 7,
+            });
+          }
+        } catch {
+          // ignore parse error
+        }
+      }
+    } catch {
+      // outside cookie context
     }
   }
 
@@ -370,7 +382,7 @@ export async function updateAdvisorConsultationAction(input: {
     const supabase = await getSupabaseServerClient();
     const now = new Date().toISOString();
 
-    await supabase
+    const { error: profileErr } = await supabase
       .from("profiles")
       .update({
         phone: parsed.data.phone || null,
@@ -378,7 +390,14 @@ export async function updateAdvisorConsultationAction(input: {
       })
       .eq("id", profile.id);
 
-    await supabase
+    if (profileErr) {
+      return {
+        success: false,
+        error: `Failed to update profile phone: ${profileErr.message}`,
+      };
+    }
+
+    const { error: advisorErr } = await supabase
       .from("advisor_profiles")
       .update({
         phone: parsed.data.phone || null,
@@ -386,7 +405,14 @@ export async function updateAdvisorConsultationAction(input: {
         schedule: parsed.data.schedule || null,
         updated_at: now,
       })
-      .or(`auth_profile_id.eq.${profile.id},id.eq.${profile.id}`);
+      .or(`profile_id.eq.${profile.id},id.eq.${profile.id}`);
+
+    if (advisorErr) {
+      return {
+        success: false,
+        error: `Profile phone updated, but advisor directory update failed: ${advisorErr.message}`,
+      };
+    }
 
     revalidatePath("/advisor/profile");
     return {

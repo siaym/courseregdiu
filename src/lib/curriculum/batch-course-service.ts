@@ -69,50 +69,51 @@ export async function getBatchSemesterCourses(
 ): Promise<BatchSemesterCourseRecord[]> {
   const normBatch = normalizeBatch(rawBatch);
 
-  if (isSupabaseConfigured()) {
-    try {
-      const supabase = await getSupabaseServerClient();
-      const { data, error } = await supabase
-        .from("batch_semester_courses")
-        .select(`
-          id,
-          semester_id,
-          batch,
-          course_id,
-          created_at,
-          created_by,
-          courses (*)
-        `)
-        .eq("semester_id", semesterId)
-        .eq("batch", normBatch);
+  const isMockSemester = semesterId.startsWith("sem-");
+  const mustUseLiveDb = process.env.NODE_ENV === "production" || (isSupabaseConfigured() && !isMockSemester);
 
-      if (!error && data && data.length > 0) {
-        return (data as unknown as Array<{
-          id: string;
-          semester_id: string;
-          batch: string;
-          course_id: string;
-          created_at: string;
-          created_by: string | null;
-          courses: (ExtendedCourse & { is_active?: boolean }) | null;
-        }>)
-          .filter((row) => row.courses && row.courses.is_active !== false)
-          .map((row) => ({
-            id: row.id,
-            semesterId: row.semester_id,
-            batch: row.batch,
-            courseId: row.course_id,
-            course: row.courses || MOCK_COURSES.find((c) => c.id === row.course_id) || MOCK_COURSES[0],
-            createdAt: row.created_at,
-            createdBy: row.created_by,
-          }));
-      }
-    } catch {
-      // Fallback to in-memory store
+  if (mustUseLiveDb) {
+    const supabase = await getSupabaseServerClient();
+    const { data, error } = await supabase
+      .from("batch_semester_courses")
+      .select(`
+        id,
+        semester_id,
+        batch,
+        course_id,
+        created_at,
+        created_by,
+        courses (*)
+      `)
+      .eq("semester_id", semesterId)
+      .eq("batch", normBatch);
+
+    if (error) {
+      throw new Error(`Failed to load batch course configuration: ${error.message}`);
     }
+
+    return ((data || []) as unknown as Array<{
+      id: string;
+      semester_id: string;
+      batch: string;
+      course_id: string;
+      created_at: string;
+      created_by: string | null;
+      courses: (ExtendedCourse & { is_active?: boolean }) | null;
+    }>)
+      .filter((row) => row.courses && row.courses.is_active !== false)
+      .map((row) => ({
+        id: row.id,
+        semesterId: row.semester_id,
+        batch: row.batch,
+        courseId: row.course_id,
+        course: row.courses as ExtendedCourse,
+        createdAt: row.created_at,
+        createdBy: row.created_by,
+      }));
   }
 
-  // In-memory fallback
+  // In-memory fallback strictly for isolated non-production dev/test mode
   const matching = inMemoryBatchCourses.filter(
     (bc) => bc.semester_id === semesterId && bc.batch === normBatch
   );
@@ -133,20 +134,24 @@ export async function getBatchSemesterCourses(
 
 /**
  * Checks whether a course is strictly configured and eligible for a student's batch & semester.
- * If no batch-specific courses are configured yet for that cohort/semester, all active catalog courses are eligible.
+ * Fails closed (returns false) if no courses are configured or if the DB query fails.
  */
 export async function isCourseEligibleForBatch(
   semesterId: string,
   rawBatch: string,
   courseIdOrCode: string
 ): Promise<boolean> {
-  const courses = await getBatchSemesterCourses(semesterId, rawBatch);
-  if (courses.length === 0) {
-    return true;
+  try {
+    const courses = await getBatchSemesterCourses(semesterId, rawBatch);
+    if (courses.length === 0) {
+      return false;
+    }
+    return courses.some(
+      (c) => c.courseId === courseIdOrCode || c.course.code.toLowerCase() === courseIdOrCode.toLowerCase()
+    );
+  } catch {
+    return false;
   }
-  return courses.some(
-    (c) => c.courseId === courseIdOrCode || c.course.code.toLowerCase() === courseIdOrCode.toLowerCase()
-  );
 }
 
 /**
