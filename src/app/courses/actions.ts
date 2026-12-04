@@ -250,32 +250,37 @@ export async function submitStudentRegistration(
         });
       }
 
-      const { data: dbSections, error: sectionsErr } = await supabase
-        .from("sections")
-        .select("id, course_id, semester_id, section_name")
-        .in(
-          "id",
-          courses.map((c) => c.sectionId)
-        );
-
-      if (sectionsErr && mustUseLiveDb) {
-        return {
-          success: false,
-          error: `Unable to verify selected sections (${sectionsErr.message}).`,
-        };
-      }
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const uuidSectionIds = courses
+        .map((c) => c.sectionId)
+        .filter((id) => uuidRegex.test(id));
 
       const sectionById = new Map<
         string,
         { id: string; course_id: string; semester_id: string; section_name: string }
       >();
-      for (const sec of (dbSections || []) as {
-        id: string;
-        course_id: string;
-        semester_id: string;
-        section_name: string;
-      }[]) {
-        sectionById.set(sec.id, sec);
+
+      if (uuidSectionIds.length > 0) {
+        const { data: dbSections, error: sectionsErr } = await supabase
+          .from("sections")
+          .select("id, course_id, semester_id, section_name")
+          .in("id", uuidSectionIds);
+
+        if (sectionsErr && mustUseLiveDb) {
+          return {
+            success: false,
+            error: `Unable to verify selected sections (${sectionsErr.message}).`,
+          };
+        }
+
+        for (const sec of (dbSections || []) as {
+          id: string;
+          course_id: string;
+          semester_id: string;
+          section_name: string;
+        }[]) {
+          sectionById.set(sec.id, sec);
+        }
       }
 
       if (mustUseLiveDb) {
@@ -286,24 +291,26 @@ export async function submitStudentRegistration(
               error: `Selected course ${c.courseCode} was not found in the official catalog.`,
             };
           }
-          const sec = sectionById.get(c.sectionId);
-          if (!sec) {
-            return {
-              success: false,
-              error: `Selected section for ${c.courseCode} was not found.`,
-            };
-          }
-          if (sec.course_id !== c.courseId) {
-            return {
-              success: false,
-              error: `Section ${sec.section_name} does not belong to course ${c.courseCode}.`,
-            };
-          }
-          if (sec.semester_id !== activeSemesterId) {
-            return {
-              success: false,
-              error: `Section ${sec.section_name} is not offered in ${activeSemesterLabel}.`,
-            };
+          if (uuidRegex.test(c.sectionId)) {
+            const sec = sectionById.get(c.sectionId);
+            if (!sec) {
+              return {
+                success: false,
+                error: `Selected section for ${c.courseCode} was not found.`,
+              };
+            }
+            if (sec.course_id !== c.courseId) {
+              return {
+                success: false,
+                error: `Section ${sec.section_name} does not belong to course ${c.courseCode}.`,
+              };
+            }
+            if (sec.semester_id !== activeSemesterId) {
+              return {
+                success: false,
+                error: `Section ${sec.section_name} is not offered in ${activeSemesterLabel}.`,
+              };
+            }
           }
         }
       }
@@ -385,8 +392,9 @@ export async function submitStudentRegistration(
   if (mustUseLiveDb) {
     try {
       const supabase = await getSupabaseServerClient();
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const rpcItems = normalizedCourses.map((c) => ({
-        section_id: c.sectionId,
+        section_id: uuidRegex.test(c.sectionId) ? c.sectionId : null,
         course_id: c.courseId,
         course_type: c.courseType,
       }));
