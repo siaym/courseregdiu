@@ -968,3 +968,22 @@ GRANT EXECUTE ON FUNCTION public.complete_student_onboarding(TEXT, TEXT, TEXT) T
 GRANT EXECUTE ON FUNCTION public.enroll_section_atomic(UUID, UUID) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.drop_section_atomic(UUID, UUID) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.switch_section_atomic(UUID, UUID, UUID) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.is_student_assigned_to_advisor_profile(UUID) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.resolve_student_advisor_from_rules(UUID) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.admin_assign_student_advisor(UUID, UUID, UUID, TEXT, TEXT, TEXT, UUID, TEXT) TO authenticated, service_role;
+
+-- ------------------------------------------------------------------------------
+-- 9. REVOKE ANON TABLE PRIVILEGES ON SENSITIVE TABLES (DEFENSE IN DEPTH)
+-- ------------------------------------------------------------------------------
+
+REVOKE ALL ON TABLE public.profiles FROM anon;
+REVOKE ALL ON TABLE public.authorized_emails FROM anon;
+REVOKE ALL ON TABLE public.email_authorization_audit FROM anon;
+REVOKE ALL ON TABLE public.admin_audit_logs FROM anon;
+REVOKE ALL ON TABLE public.advisor_profiles FROM anon;
+REVOKE ALL ON TABLE public.advisor_assignments FROM anon;
+REVOKE ALL ON TABLE public.advisor_assignment_rules FROM anon;
+REVOKE ALL ON TABLE public.advisor_roster_imports FROM anon;
+REVOKE ALL ON TABLE public.registrations FROM anon;
+REVOKE ALL ON TABLE public.registration_items FROM anon;
+REVOKE ALL ON TABLE public.payment_clearances FROM anon;

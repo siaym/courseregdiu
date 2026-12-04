@@ -107,4 +107,22 @@ test("P0 Security: 20261205000000_p0_security_hardening.sql enforces DB-level co
   assert.ok(sql.includes("IF OLD.batch IS DISTINCT FROM NEW.batch THEN"));
   assert.ok(sql.includes("IF OLD.department_code IS DISTINCT FROM NEW.department_code THEN"));
   assert.ok(sql.includes("SET search_path = public, pg_temp"));
+  assert.ok(sql.includes("REVOKE ALL ON TABLE public.profiles FROM anon;"));
+  assert.ok(sql.includes("REVOKE ALL ON TABLE public.registrations FROM anon;"));
+  assert.ok(sql.includes("GRANT EXECUTE ON FUNCTION public.admin_assign_student_advisor"));
+  assert.ok(sql.includes("GRANT EXECUTE ON FUNCTION public.resolve_student_advisor_from_rules"));
+});
+
+test("P0 Security: next.config.ts configures HTTP security headers and middleware fails closed", () => {
+  const nextConfig = fs.readFileSync(path.join(process.cwd(), "next.config.ts"), "utf8");
+  assert.ok(nextConfig.includes("X-Frame-Options"));
+  assert.ok(nextConfig.includes("X-Content-Type-Options"));
+  assert.ok(nextConfig.includes("Strict-Transport-Security"));
+  assert.ok(nextConfig.includes("Referrer-Policy"));
+
+  const middleware = fs.readFileSync(
+    path.join(process.cwd(), "src", "lib", "supabase", "middleware.ts"),
+    "utf8"
+  );
+  assert.ok(middleware.includes("authLookupFailed"));
 });

@@ -61,17 +61,32 @@ export async function updateSession(request: NextRequest) {
 
       // Check authorized_emails table for active exception or explicit mapping
       let authRecord = null;
+      let authLookupFailed = false;
       try {
-        const { data } = (await supabase
+        const { data, error } = (await supabase
           .from("authorized_emails")
           .select("is_active, email_type, profile_id")
           .eq("email", normEmail)
           .maybeSingle()) as {
             data: { is_active: boolean; email_type: string; profile_id: string } | null;
+            error: { message: string } | null;
           };
-        authRecord = data;
+        if (error) {
+          authLookupFailed = true;
+        } else {
+          authRecord = data;
+        }
       } catch {
-        // Table not ready or offline fallback
+        authLookupFailed = true;
+      }
+
+      if (authLookupFailed) {
+        // Fail closed on authorization lookup failure so deactivated accounts cannot bypass checks
+        await supabase.auth.signOut();
+        const redirectUrl = request.nextUrl.clone();
+        redirectUrl.pathname = "/login";
+        redirectUrl.searchParams.set("error", "unauthorized_email");
+        return NextResponse.redirect(redirectUrl);
       }
 
       if (authRecord) {
